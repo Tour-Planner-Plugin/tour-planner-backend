@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from './scheduler.service';
 import { CreateRideDto } from './dto/create-ride.dto';
@@ -38,6 +38,8 @@ export class RidesService {
         destinationLng: body.destinationLng,
         spentTimeMinutes: body.spentTimeMinutes,
         destinationCatalogId: body.destinationCatalogId,
+        vehicleType: body.vehicleType ?? 'CAR',
+        paymentMethod: body.paymentMethod ?? 'CASH',
         travelDistanceKm: 0,
         travelDurationMinutes: 0,
         priceLkr: 0,
@@ -48,15 +50,74 @@ export class RidesService {
     return ride;
   }
 
-  // The rest stay stubbed until Module 4 lands.
-  async update(_id: string, _body: UpdateRideDto) {
-    throw new NotFoundException('Ride update is owned by Module 4 and not implemented yet');
+  async update(id: string, body: UpdateRideDto) {
+    const ride = await this.prisma.scheduledRide.findUnique({ where: { id } });
+    if (!ride) throw new NotFoundException(`Ride ${id} not found`);
+    if (ride.rideType !== 'INTRA_DAY') {
+      throw new BadRequestException(
+        'META_RIDE_DIRECT_EDIT: meta-rides are managed via plan / cluster updates, not directly',
+      );
+    }
+
+    const updated = await this.prisma.scheduledRide.update({
+      where: { id },
+      data: {
+        ...(body.pickupDateTime !== undefined && {
+          pickupDateTime: new Date(body.pickupDateTime),
+        }),
+        ...(body.pickupLocationName !== undefined && {
+          pickupLocationName: body.pickupLocationName,
+        }),
+        ...(body.pickupLat !== undefined && { pickupLat: body.pickupLat }),
+        ...(body.pickupLng !== undefined && { pickupLng: body.pickupLng }),
+        ...(body.destinationName !== undefined && { destinationName: body.destinationName }),
+        ...(body.destinationLat !== undefined && { destinationLat: body.destinationLat }),
+        ...(body.destinationLng !== undefined && { destinationLng: body.destinationLng }),
+        ...(body.spentTimeMinutes !== undefined && {
+          spentTimeMinutes: body.spentTimeMinutes,
+        }),
+        ...(body.vehicleType !== undefined && { vehicleType: body.vehicleType }),
+        ...(body.paymentMethod !== undefined && { paymentMethod: body.paymentMethod }),
+        ...(body.destinationCatalogId !== undefined && {
+          destinationCatalogId: body.destinationCatalogId,
+        }),
+      },
+    });
+
+    await this.scheduler.recompute(ride.planId);
+    return updated;
   }
 
-  async remove(_id: string) {
-    throw new NotFoundException('Ride delete is owned by Module 4 and not implemented yet');
+  async remove(id: string) {
+    const ride = await this.prisma.scheduledRide.findUnique({ where: { id } });
+    if (!ride) throw new NotFoundException(`Ride ${id} not found`);
+    if (ride.rideType !== 'INTRA_DAY') {
+      throw new BadRequestException(
+        'META_RIDE_DIRECT_EDIT: meta-rides are managed via plan / cluster updates, not directly',
+      );
+    }
+    await this.prisma.scheduledRide.delete({ where: { id } });
+    // Resequence subsequent rides in the same day so sequenceInDay stays contiguous.
+    if (ride.dayPlanId) {
+      const remaining = await this.prisma.scheduledRide.findMany({
+        where: { dayPlanId: ride.dayPlanId },
+        orderBy: { sequenceInDay: 'asc' },
+        select: { id: true },
+      });
+      await this.prisma.$transaction(
+        remaining.map((r, idx) =>
+          this.prisma.scheduledRide.update({
+            where: { id: r.id },
+            data: { sequenceInDay: idx + 1 },
+          }),
+        ),
+      );
+    }
+    await this.scheduler.recompute(ride.planId);
+    return { id };
   }
 
+  // Reorder is the only ride op still owned by Module 4 (needs scheduler cascade).
   async reorderDay(_planId: string, _body: ReorderRidesDto) {
     throw new NotFoundException('Ride reorder is owned by Module 4 and not implemented yet');
   }

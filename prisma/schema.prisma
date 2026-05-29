@@ -179,6 +179,22 @@ enum RideStatus {
   CANCELLED
 }
 
+enum VehicleType {
+  TUK
+  BIKE
+  FLEX
+  MINI
+  CAR
+  MINIVAN
+  VAN
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  PROMO
+}
+
 model ScheduledRide {
   id                    String       @id @default(uuid())
   planId                String
@@ -210,6 +226,10 @@ model ScheduledRide {
 
   // Computed by PricingService from travelDistanceKm.
   priceLkr              Decimal      @db.Decimal(10, 2)
+
+  // Rider choices captured in the day-plan editor — mirrors the PickMe Rides flow.
+  vehicleType           VehicleType   @default(CAR)
+  paymentMethod         PaymentMethod @default(CASH)
 
   // Optional FK back to catalog if destination came from the seeded list.
   destinationCatalogId  String?

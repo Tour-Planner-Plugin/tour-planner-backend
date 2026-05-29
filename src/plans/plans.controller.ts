@@ -1,20 +1,22 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { PlansService } from './plans.service';
+import { UsersService } from '../users/users.service';
 import { CreatePlanDto } from './dto/create-plan.dto';
 import { UpdatePlanDto } from './dto/update-plan.dto';
 
 @ApiTags('plans')
 @Controller('plans')
 export class PlansController {
-  constructor(private readonly plansService: PlansService) {}
-
-  // TODO: replace hardcoded seeded user id with the resolved test user.
-  private readonly seededUserId = 'TODO-seeded-user-id';
+  constructor(
+    private readonly plansService: PlansService,
+    private readonly usersService: UsersService,
+  ) {}
 
   @Get()
-  list() {
-    return this.plansService.list(this.seededUserId);
+  async list() {
+    const userId = await this.usersService.getCurrentUserId();
+    return this.plansService.list(userId);
   }
 
   @Get(':id')
@@ -23,8 +25,9 @@ export class PlansController {
   }
 
   @Post()
-  create(@Body() body: CreatePlanDto) {
-    return this.plansService.create(this.seededUserId, body);
+  async create(@Body() body: CreatePlanDto) {
+    const userId = await this.usersService.getCurrentUserId();
+    return this.plansService.create(userId, body);
   }
 
   @Patch(':id')

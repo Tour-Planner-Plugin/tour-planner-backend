@@ -7,7 +7,8 @@ export const envValidationSchema = Joi.object({
   DATABASE_URL: Joi.string().required(),
   DIRECT_URL: Joi.string().required(),
 
-  GOOGLE_MAPS_API_KEY: Joi.string().required(),
+  // Optional until Module 5 wires MapsService. The Maps endpoints fail loudly if called without it.
+  GOOGLE_MAPS_API_KEY: Joi.string().allow('').default(''),
 
   PICKME_RIDES_HANDOFF_URL: Joi.string().uri().required(),
 });

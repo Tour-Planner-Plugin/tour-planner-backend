@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from '@googlemaps/google-maps-services-js';
 import { DistanceQueryDto } from './dto/distance-query.dto';
@@ -12,9 +12,16 @@ import { AutocompleteResultDto } from './dto/autocomplete-result.dto';
  */
 @Injectable()
 export class MapsService {
+  private readonly logger = new Logger(MapsService.name);
   private readonly client = new Client({});
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly config: ConfigService) {
+    if (!this.apiKey) {
+      this.logger.warn(
+        'GOOGLE_MAPS_API_KEY is empty — /maps endpoints will fail until Module 5 sets it.',
+      );
+    }
+  }
 
   private get apiKey(): string {
     return this.config.get<string>('GOOGLE_MAPS_API_KEY') ?? '';

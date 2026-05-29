@@ -17,8 +17,10 @@ export class CreateClusterDto {
   @IsDateString()
   checkInDateTime!: string;
 
+  // Optional — service computes `checkInDateTime + numDays days` when absent.
+  @IsOptional()
   @IsDateString()
-  checkOutDateTime!: string;
+  checkOutDateTime?: string;
 
   @IsInt()
   @Min(1)

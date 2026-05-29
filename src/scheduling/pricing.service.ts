@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 
 /**
@@ -18,6 +18,8 @@ export class PricingService {
   static readonly CLUSTER_DISCOUNT_PERCENT = 5;
   static readonly CLUSTER_DISCOUNT_MIN_RIDES = 3;
 
+  private readonly logger = new Logger(PricingService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   computeRidePriceLkr(distanceKm: number): number {
@@ -25,11 +27,9 @@ export class PricingService {
   }
 
   /**
-   * Recompute every ride.priceLkr in the plan, then roll up cluster totals,
-   * then plan total. Called by SchedulerService.recompute at the end of a cascade.
+   * No-op until Module 4 lands. Ride / cluster / plan totals stay at @default(0).
    */
-  async recompute(_planId: string): Promise<void> {
-    // TODO: bulk update ride prices, then cluster totals + discounts, then plan total.
-    throw new Error('Not implemented');
+  async recompute(planId: string): Promise<void> {
+    this.logger.debug(`recompute(${planId}) — no-op until Module 4 lands`);
   }
 }

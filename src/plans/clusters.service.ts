@@ -1,9 +1,11 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from '../scheduling/scheduler.service';
 import { CreateClusterDto } from './dto/create-cluster.dto';
 import { UpdateClusterDto } from './dto/update-cluster.dto';
 import { ReorderClustersDto } from './dto/reorder-clusters.dto';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class ClustersService {
@@ -13,22 +15,114 @@ export class ClustersService {
     private readonly scheduler: SchedulerService,
   ) {}
 
-  // TODO: append cluster to plan, then scheduler.recompute(planId)
-  async create(_planId: string, _body: CreateClusterDto) {
-    throw new Error('Not implemented');
+  async create(planId: string, body: CreateClusterDto) {
+    const plan = await this.prisma.plan.findUnique({ where: { id: planId } });
+    if (!plan) throw new NotFoundException(`Plan ${planId} not found`);
+
+    const checkIn = new Date(body.checkInDateTime);
+    if (Number.isNaN(checkIn.getTime())) {
+      throw new BadRequestException('checkInDateTime is not a valid datetime');
+    }
+    const checkOut = body.checkOutDateTime
+      ? new Date(body.checkOutDateTime)
+      : new Date(checkIn.getTime() + body.numDays * DAY_MS);
+    if (checkOut <= checkIn) {
+      throw new BadRequestException('checkOutDateTime must be after checkInDateTime');
+    }
+
+    const aggregate = await this.prisma.cluster.aggregate({
+      where: { planId },
+      _max: { sequenceOrder: true },
+    });
+    const nextSequenceOrder = (aggregate._max.sequenceOrder ?? 0) + 1;
+
+    const cluster = await this.prisma.cluster.create({
+      data: {
+        planId,
+        sequenceOrder: nextSequenceOrder,
+        residentLocationName: body.residentLocationName,
+        residentLocationAddress: body.residentLocationAddress,
+        residentLocationLat: body.residentLocationLat,
+        residentLocationLng: body.residentLocationLng,
+        checkInDateTime: checkIn,
+        checkOutDateTime: checkOut,
+        numDays: body.numDays,
+      },
+    });
+
+    await this.scheduler.recompute(planId);
+    return cluster;
   }
 
-  // TODO: update resident location, check-in/out, numDays; then recompute
-  async update(_id: string, _body: UpdateClusterDto) {
-    throw new Error('Not implemented');
+  async update(id: string, body: UpdateClusterDto) {
+    const cluster = await this.prisma.cluster.findUnique({ where: { id } });
+    if (!cluster) throw new NotFoundException(`Cluster ${id} not found`);
+
+    const updated = await this.prisma.cluster.update({
+      where: { id },
+      data: {
+        ...(body.residentLocationName !== undefined && {
+          residentLocationName: body.residentLocationName,
+        }),
+        ...(body.residentLocationAddress !== undefined && {
+          residentLocationAddress: body.residentLocationAddress,
+        }),
+        ...(body.residentLocationLat !== undefined && {
+          residentLocationLat: body.residentLocationLat,
+        }),
+        ...(body.residentLocationLng !== undefined && {
+          residentLocationLng: body.residentLocationLng,
+        }),
+        ...(body.checkInDateTime !== undefined && {
+          checkInDateTime: new Date(body.checkInDateTime),
+        }),
+        ...(body.checkOutDateTime !== undefined && {
+          checkOutDateTime: new Date(body.checkOutDateTime),
+        }),
+        ...(body.numDays !== undefined && { numDays: body.numDays }),
+      },
+    });
+
+    await this.scheduler.recompute(cluster.planId);
+    return updated;
   }
 
-  async remove(_id: string) {
-    throw new Error('Not implemented');
+  async remove(id: string) {
+    const cluster = await this.prisma.cluster.findUnique({ where: { id } });
+    if (!cluster) throw new NotFoundException(`Cluster ${id} not found`);
+    await this.prisma.cluster.delete({ where: { id } });
+    await this.scheduler.recompute(cluster.planId);
+    return { id };
   }
 
-  // TODO: validate order ids match plan's clusters; rewrite sequenceOrder; recompute
-  async reorder(_planId: string, _body: ReorderClustersDto) {
-    throw new Error('Not implemented');
+  async reorder(planId: string, body: ReorderClustersDto) {
+    const clusters = await this.prisma.cluster.findMany({
+      where: { planId },
+      select: { id: true },
+    });
+    const ids = new Set(clusters.map((c) => c.id));
+    if (body.order.length !== ids.size || body.order.some((id) => !ids.has(id))) {
+      throw new BadRequestException('order must include every cluster id on this plan exactly once');
+    }
+
+    // Two-phase update to avoid the @@unique([planId, sequenceOrder]) collision
+    // while we shuffle: park each at a negative offset first, then write final values.
+    await this.prisma.$transaction([
+      ...body.order.map((id, idx) =>
+        this.prisma.cluster.update({
+          where: { id },
+          data: { sequenceOrder: -(idx + 1) },
+        }),
+      ),
+      ...body.order.map((id, idx) =>
+        this.prisma.cluster.update({
+          where: { id },
+          data: { sequenceOrder: idx + 1 },
+        }),
+      ),
+    ]);
+
+    await this.scheduler.recompute(planId);
+    return { planId, order: body.order };
   }
 }

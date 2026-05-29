@@ -1,4 +1,4 @@
-import { Controller, Injectable, Post, Body } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Injectable, Post } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -15,10 +15,10 @@ export class HandoffService {
     private readonly config: ConfigService,
   ) {}
 
-  // TODO: gather rides, POST to PICKME_RIDES_HANDOFF_URL, update ride.status = HANDED_OFF,
-  // plan.status = SCHEDULED.
   async submit(_planId: string): Promise<HandoffResult> {
-    throw new Error('Not implemented');
+    throw new BadRequestException(
+      'Plan submission is owned by Module 4 (Scheduling + Handoff) and not yet implemented.',
+    );
   }
 }
 

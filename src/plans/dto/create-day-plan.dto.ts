@@ -6,11 +6,15 @@ export enum DayEndTypeDto {
 }
 
 export class CreateDayPlanDto {
+  // Optional — service defaults to cluster.checkInDateTime + (existing days) days.
+  @IsOptional()
   @IsDateString()
-  date!: string;
+  date?: string;
 
+  // Optional — service defaults to 09:00 Asia/Colombo on `date`.
+  @IsOptional()
   @IsDateString()
-  startTime!: string;
+  startTime?: string;
 
   @IsOptional()
   @IsEnum(DayEndTypeDto)

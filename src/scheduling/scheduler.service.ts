@@ -1,4 +1,4 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MapsService } from '../maps/maps.service';
 import { PricingService } from './pricing.service';
@@ -13,6 +13,7 @@ import { PricingService } from './pricing.service';
 @Injectable()
 export class SchedulerService {
   static readonly TRAFFIC_BUFFER_MULTIPLIER = 1.15;
+  private readonly logger = new Logger(SchedulerService.name);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -22,21 +23,13 @@ export class SchedulerService {
   ) {}
 
   /**
-   * Walks every ride in plan in chronological order, recomputes pickup times,
-   * refreshes Maps data for changed legs, then delegates to PricingService.
-   * Returns soft warnings for at-risk deadlines.
+   * No-op until Module 4 lands. Module 3 callers (Plans / Clusters / DayPlans
+   * services) invoke this after every mutation; the contract says it returns
+   * warnings. For now we return an empty list so writes don't 500.
    */
-  async recompute(_planId: string): Promise<{ warnings: SchedulerWarning[] }> {
-    // TODO: implement cascade. Steps:
-    //  1. Load plan with clusters, dayPlans, rides (ordered).
-    //  2. For each ride whose endpoints changed, call maps.distance() and persist
-    //     travelDistanceKm + travelDurationMinutes.
-    //  3. Walk arrival meta → cluster 1 → days[] → transit meta → cluster 2 → ...
-    //     setting pickupDateTime on each ride.
-    //  4. Validate hard deadlines (cluster.checkOutDateTime, plan.departureDateTime).
-    //     Collect warnings rather than throwing.
-    //  5. Call pricing.recompute(planId).
-    throw new Error('Not implemented');
+  async recompute(planId: string): Promise<{ warnings: SchedulerWarning[] }> {
+    this.logger.debug(`recompute(${planId}) — no-op until Module 4 lands`);
+    return { warnings: [] };
   }
 }
 

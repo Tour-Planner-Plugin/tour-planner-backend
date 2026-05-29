@@ -1,4 +1,4 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from '../scheduling/scheduler.service';
 import { HandoffService } from '../scheduling/handoff.service';
@@ -15,32 +15,119 @@ export class PlansService {
     private readonly handoff: HandoffService,
   ) {}
 
-  // TODO: list user's plans
-  async list(_userId: string) {
-    throw new Error('Not implemented');
+  async list(userId: string) {
+    return this.prisma.plan.findMany({
+      where: { userId },
+      orderBy: { updatedAt: 'desc' },
+    });
   }
 
-  // TODO: full plan tree
-  async findOne(_id: string) {
-    throw new Error('Not implemented');
+  async findOne(id: string) {
+    const plan = await this.prisma.plan.findUnique({
+      where: { id },
+      include: {
+        clusters: {
+          orderBy: { sequenceOrder: 'asc' },
+          include: {
+            dayPlans: { orderBy: { dayIndex: 'asc' } },
+            incomingRide: true,
+          },
+        },
+        rides: { orderBy: [{ dayPlanId: 'asc' }, { sequenceInDay: 'asc' }] },
+      },
+    });
+    if (!plan) throw new NotFoundException(`Plan ${id} not found`);
+    return plan;
   }
 
-  // TODO: create blank plan (arrival + departure only)
-  async create(_userId: string, _body: CreatePlanDto) {
-    throw new Error('Not implemented');
+  async create(userId: string, body: CreatePlanDto) {
+    const arrivalDate = new Date(body.arrivalDateTime);
+    const departureDate = new Date(body.departureDateTime);
+    if (Number.isNaN(arrivalDate.getTime()) || Number.isNaN(departureDate.getTime())) {
+      throw new BadRequestException('arrival/departure must be valid ISO datetimes');
+    }
+    if (departureDate <= arrivalDate) {
+      throw new BadRequestException('departureDateTime must be after arrivalDateTime');
+    }
+    const plan = await this.prisma.plan.create({
+      data: {
+        userId,
+        title: body.title,
+        status: 'DRAFT',
+        arrivalDateTime: arrivalDate,
+        arrivalLocationName: body.arrivalLocationName,
+        arrivalLocationLat: body.arrivalLocationLat,
+        arrivalLocationLng: body.arrivalLocationLng,
+        departureDateTime: departureDate,
+        departureLocationName: body.departureLocationName,
+        departureLocationLat: body.departureLocationLat,
+        departureLocationLng: body.departureLocationLng,
+      },
+    });
+    await this.scheduler.recompute(plan.id);
+    return plan;
   }
 
-  // TODO: update arrival / departure / title; trigger scheduler.recompute
-  async update(_id: string, _body: UpdatePlanDto) {
-    throw new Error('Not implemented');
+  async update(id: string, body: UpdatePlanDto) {
+    const existing = await this.prisma.plan.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Plan ${id} not found`);
+    await this.prisma.plan.update({
+      where: { id },
+      data: {
+        ...(body.title !== undefined && { title: body.title }),
+        ...(body.arrivalDateTime !== undefined && { arrivalDateTime: new Date(body.arrivalDateTime) }),
+        ...(body.arrivalLocationName !== undefined && { arrivalLocationName: body.arrivalLocationName }),
+        ...(body.arrivalLocationLat !== undefined && { arrivalLocationLat: body.arrivalLocationLat }),
+        ...(body.arrivalLocationLng !== undefined && { arrivalLocationLng: body.arrivalLocationLng }),
+        ...(body.departureDateTime !== undefined && { departureDateTime: new Date(body.departureDateTime) }),
+        ...(body.departureLocationName !== undefined && { departureLocationName: body.departureLocationName }),
+        ...(body.departureLocationLat !== undefined && { departureLocationLat: body.departureLocationLat }),
+        ...(body.departureLocationLng !== undefined && { departureLocationLng: body.departureLocationLng }),
+        // Arrival meta overrides
+        ...(body.arrivalDestinationOverrideName !== undefined && {
+          arrivalDestinationOverrideName: body.arrivalDestinationOverrideName,
+        }),
+        ...(body.arrivalDestinationOverrideLat !== undefined && {
+          arrivalDestinationOverrideLat: body.arrivalDestinationOverrideLat,
+        }),
+        ...(body.arrivalDestinationOverrideLng !== undefined && {
+          arrivalDestinationOverrideLng: body.arrivalDestinationOverrideLng,
+        }),
+        ...(body.arrivalVehicleType !== undefined && { arrivalVehicleType: body.arrivalVehicleType }),
+        ...(body.arrivalPaymentMethod !== undefined && {
+          arrivalPaymentMethod: body.arrivalPaymentMethod,
+        }),
+        // Departure meta overrides
+        ...(body.departurePickupOverrideName !== undefined && {
+          departurePickupOverrideName: body.departurePickupOverrideName,
+        }),
+        ...(body.departurePickupOverrideLat !== undefined && {
+          departurePickupOverrideLat: body.departurePickupOverrideLat,
+        }),
+        ...(body.departurePickupOverrideLng !== undefined && {
+          departurePickupOverrideLng: body.departurePickupOverrideLng,
+        }),
+        ...(body.departureVehicleType !== undefined && {
+          departureVehicleType: body.departureVehicleType,
+        }),
+        ...(body.departurePaymentMethod !== undefined && {
+          departurePaymentMethod: body.departurePaymentMethod,
+        }),
+      },
+    });
+    await this.scheduler.recompute(id);
+    return this.findOne(id);
   }
 
-  async remove(_id: string) {
-    throw new Error('Not implemented');
+  async remove(id: string) {
+    const existing = await this.prisma.plan.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Plan ${id} not found`);
+    await this.prisma.plan.delete({ where: { id } });
+    return { id };
   }
 
-  // TODO: finalise plan → hand off to PickMe stub, transition status to SCHEDULED
-  async schedule(_id: string) {
-    throw new Error('Not implemented');
+  async schedule(id: string) {
+    await this.findOne(id);
+    return this.handoff.submit(id);
   }
 }

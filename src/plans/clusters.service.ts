@@ -16,8 +16,23 @@ export class ClustersService {
   ) {}
 
   async create(planId: string, body: CreateClusterDto) {
-    const plan = await this.prisma.plan.findUnique({ where: { id: planId } });
+    const plan = await this.prisma.plan.findUnique({
+      where: { id: planId },
+      include: { clusters: { select: { numDays: true } } },
+    });
     if (!plan) throw new NotFoundException(`Plan ${planId} not found`);
+
+    // The plan window (in days) caps how many cluster-days fit between arrival
+    // and departure — total used days + new numDays must not exceed it.
+    const planWindowDays = Math.ceil(
+      (plan.departureDateTime.getTime() - plan.arrivalDateTime.getTime()) / DAY_MS,
+    );
+    const usedDays = plan.clusters.reduce((sum, c) => sum + c.numDays, 0);
+    if (usedDays + body.numDays > planWindowDays) {
+      throw new BadRequestException(
+        `Plan window is ${planWindowDays} day(s); ${usedDays} already used, ${planWindowDays - usedDays} remaining`,
+      );
+    }
 
     const checkIn = new Date(body.checkInDateTime);
     if (Number.isNaN(checkIn.getTime())) {

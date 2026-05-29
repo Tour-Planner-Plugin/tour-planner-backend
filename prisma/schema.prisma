@@ -109,6 +109,24 @@ model Plan {
   departureLocationLat  Float
   departureLocationLng  Float
 
+  // Arrival meta-ride config. When the override fields are set, the arrival
+  // ride drops the user at that destination (instead of the first cluster's
+  // residence) and the first ride of cluster 1 starts from there.
+  arrivalDestinationOverrideName String?
+  arrivalDestinationOverrideLat  Float?
+  arrivalDestinationOverrideLng  Float?
+  arrivalVehicleType             VehicleType   @default(CAR)
+  arrivalPaymentMethod           PaymentMethod @default(CASH)
+
+  // Departure meta-ride config. When the override fields are set, the
+  // departure ride picks up at that location (instead of the last cluster's
+  // residence) — typically the last destination of the last day.
+  departurePickupOverrideName    String?
+  departurePickupOverrideLat     Float?
+  departurePickupOverrideLng     Float?
+  departureVehicleType           VehicleType   @default(CAR)
+  departurePaymentMethod         PaymentMethod @default(CASH)
+
   // Denormalised for fast list views; recomputed by PricingService.
   totalPriceLkr         Decimal    @default(0) @db.Decimal(10, 2)
 

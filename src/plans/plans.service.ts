@@ -83,6 +83,36 @@ export class PlansService {
         ...(body.departureLocationName !== undefined && { departureLocationName: body.departureLocationName }),
         ...(body.departureLocationLat !== undefined && { departureLocationLat: body.departureLocationLat }),
         ...(body.departureLocationLng !== undefined && { departureLocationLng: body.departureLocationLng }),
+        // Arrival meta overrides
+        ...(body.arrivalDestinationOverrideName !== undefined && {
+          arrivalDestinationOverrideName: body.arrivalDestinationOverrideName,
+        }),
+        ...(body.arrivalDestinationOverrideLat !== undefined && {
+          arrivalDestinationOverrideLat: body.arrivalDestinationOverrideLat,
+        }),
+        ...(body.arrivalDestinationOverrideLng !== undefined && {
+          arrivalDestinationOverrideLng: body.arrivalDestinationOverrideLng,
+        }),
+        ...(body.arrivalVehicleType !== undefined && { arrivalVehicleType: body.arrivalVehicleType }),
+        ...(body.arrivalPaymentMethod !== undefined && {
+          arrivalPaymentMethod: body.arrivalPaymentMethod,
+        }),
+        // Departure meta overrides
+        ...(body.departurePickupOverrideName !== undefined && {
+          departurePickupOverrideName: body.departurePickupOverrideName,
+        }),
+        ...(body.departurePickupOverrideLat !== undefined && {
+          departurePickupOverrideLat: body.departurePickupOverrideLat,
+        }),
+        ...(body.departurePickupOverrideLng !== undefined && {
+          departurePickupOverrideLng: body.departurePickupOverrideLng,
+        }),
+        ...(body.departureVehicleType !== undefined && {
+          departureVehicleType: body.departureVehicleType,
+        }),
+        ...(body.departurePaymentMethod !== undefined && {
+          departurePaymentMethod: body.departurePaymentMethod,
+        }),
       },
     });
     await this.scheduler.recompute(id);

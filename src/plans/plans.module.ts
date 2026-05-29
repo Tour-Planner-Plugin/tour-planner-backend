@@ -6,9 +6,10 @@ import { ClustersService } from './clusters.service';
 import { DayPlansController } from './day-plans.controller';
 import { DayPlansService } from './day-plans.service';
 import { SchedulingModule } from '../scheduling/scheduling.module';
+import { UsersModule } from '../users/users.module';
 
 @Module({
-  imports: [forwardRef(() => SchedulingModule)],
+  imports: [UsersModule, forwardRef(() => SchedulingModule)],
   controllers: [PlansController, ClustersController, DayPlansController],
   providers: [PlansService, ClustersService, DayPlansService],
   exports: [PlansService, ClustersService, DayPlansService],

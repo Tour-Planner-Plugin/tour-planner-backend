@@ -1,0 +1,25 @@
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { MapsService } from './maps.service';
+import { DistanceQueryDto } from './dto/distance-query.dto';
+
+@ApiTags('maps')
+@Controller('maps')
+export class MapsController {
+  constructor(private readonly mapsService: MapsService) {}
+
+  @Get('geocode')
+  geocode(@Query('q') q: string) {
+    return this.mapsService.geocode(q);
+  }
+
+  @Get('autocomplete')
+  autocomplete(@Query('q') q: string, @Query('sessionToken') sessionToken?: string) {
+    return this.mapsService.autocomplete(q, sessionToken);
+  }
+
+  @Post('distance')
+  distance(@Body() body: DistanceQueryDto) {
+    return this.mapsService.distance(body);
+  }
+}

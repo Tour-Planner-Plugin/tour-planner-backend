@@ -1,0 +1,223 @@
+// Tour Planner Plugin — Prisma schema
+// See docs/database.md for table-by-table notes and the meta-ride pattern.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Supabase session pooler
+  directUrl = env("DIRECT_URL")   // direct URL for migrations
+}
+
+// -----------------------------------------------------------------------------
+// USER (single seeded test user — no auth in PoC)
+// -----------------------------------------------------------------------------
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  plans     Plan[]
+  createdAt DateTime @default(now())
+}
+
+// -----------------------------------------------------------------------------
+// CATALOG — master destinations + predefined plan templates
+// -----------------------------------------------------------------------------
+model Destination {
+  id                         String          @id @default(uuid())
+  name                       String
+  description                String?
+  imageUrl                   String?
+  category                   String? // beach | heritage | wildlife | food | ...
+  lat                        Float
+  lng                        Float
+  recommendedDurationMinutes Int             @default(120)
+  city                       String?
+  createdAt                  DateTime        @default(now())
+  rides                      ScheduledRide[]
+}
+
+model PredefinedPlan {
+  id            String                      @id @default(uuid())
+  title         String
+  description   String?
+  imageUrl      String?
+  totalDays     Int
+  baseHotelCity String?
+  tags          String[]
+  clusters      PredefinedClusterTemplate[]
+  createdAt     DateTime                    @default(now())
+
+  @@index([totalDays])
+  @@index([baseHotelCity])
+}
+
+model PredefinedClusterTemplate {
+  id                   String                  @id @default(uuid())
+  predefinedPlanId     String
+  predefinedPlan       PredefinedPlan          @relation(fields: [predefinedPlanId], references: [id], onDelete: Cascade)
+  sequenceOrder        Int
+  residentLocationName String
+  residentLocationCity String
+  residentLocationLat  Float
+  residentLocationLng  Float
+  numDays              Int
+  dayTemplates         PredefinedDayTemplate[]
+
+  @@unique([predefinedPlanId, sequenceOrder])
+}
+
+model PredefinedDayTemplate {
+  id                String                    @id @default(uuid())
+  clusterTemplateId String
+  clusterTemplate   PredefinedClusterTemplate @relation(fields: [clusterTemplateId], references: [id], onDelete: Cascade)
+  dayIndex          Int
+  // Ordered list of destinations the day visits, with suggested spent times.
+  // Shape: [{ destinationId: string, spentMinutes: number, order: number }]
+  destinations      Json
+
+  @@unique([clusterTemplateId, dayIndex])
+}
+
+// -----------------------------------------------------------------------------
+// USER PLAN — editable workspace
+// -----------------------------------------------------------------------------
+enum PlanStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model Plan {
+  id                    String     @id @default(uuid())
+  userId                String
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                 String
+  status                PlanStatus @default(DRAFT)
+
+  // Arrival / departure meta — drive the meta-rides
+  arrivalDateTime       DateTime
+  arrivalLocationName   String
+  arrivalLocationLat    Float
+  arrivalLocationLng    Float
+  departureDateTime     DateTime
+  departureLocationName String
+  departureLocationLat  Float
+  departureLocationLng  Float
+
+  // Denormalised for fast list views; recomputed by PricingService.
+  totalPriceLkr         Decimal    @default(0) @db.Decimal(10, 2)
+
+  clusters              Cluster[]
+  rides                 ScheduledRide[]
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([userId, status])
+}
+
+model Cluster {
+  id                      String         @id @default(uuid())
+  planId                  String
+  plan                    Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  sequenceOrder           Int
+  residentLocationName    String
+  residentLocationAddress String?
+  residentLocationLat     Float
+  residentLocationLng     Float
+  checkInDateTime         DateTime
+  checkOutDateTime        DateTime
+  numDays                 Int
+
+  // Denormalised rollups. PricingService is the single writer.
+  totalPriceLkr           Decimal        @default(0) @db.Decimal(10, 2)
+  discountPercent         Int            @default(0) // 5 if ≥3 rides, else 0
+
+  dayPlans                DayPlan[]
+  // Meta-ride bringing the user FROM previous cluster (or arrival) TO this cluster.
+  incomingRide            ScheduledRide? @relation("ClusterIncoming")
+
+  @@unique([planId, sequenceOrder])
+}
+
+enum DayEndType {
+  RETURN_TO_RESIDENT
+  TRANSITION_TO_NEXT_CLUSTER
+}
+
+model DayPlan {
+  id        String          @id @default(uuid())
+  clusterId String
+  cluster   Cluster         @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  dayIndex  Int
+  date      DateTime        @db.Date
+  startTime DateTime
+  endType   DayEndType      @default(RETURN_TO_RESIDENT)
+  rides     ScheduledRide[]
+
+  @@unique([clusterId, dayIndex])
+}
+
+// -----------------------------------------------------------------------------
+// RIDES — atomic scheduled units. Meta-rides share this table; see database.md.
+// -----------------------------------------------------------------------------
+enum RideType {
+  INTRA_DAY
+  ARRIVAL_META
+  DEPARTURE_META
+  TRANSIT_META
+}
+
+enum RideStatus {
+  PLANNED
+  HANDED_OFF
+  COMPLETED
+  CANCELLED
+}
+
+model ScheduledRide {
+  id                    String       @id @default(uuid())
+  planId                String
+  plan                  Plan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  rideType              RideType
+  status                RideStatus   @default(PLANNED)
+
+  // INTRA_DAY: ownership via DayPlan
+  dayPlanId             String?
+  dayPlan               DayPlan?     @relation(fields: [dayPlanId], references: [id], onDelete: Cascade)
+  sequenceInDay         Int?
+
+  // Meta-rides: link to the cluster this ride feeds INTO
+  incomingClusterId     String?      @unique
+  incomingCluster       Cluster?     @relation("ClusterIncoming", fields: [incomingClusterId], references: [id])
+
+  pickupDateTime        DateTime
+  pickupLocationName    String
+  pickupLat             Float
+  pickupLng             Float
+  destinationName       String
+  destinationLat        Float
+  destinationLng        Float
+
+  // From Google Distance Matrix; cached on the row.
+  travelDistanceKm      Float
+  travelDurationMinutes Int
+  spentTimeMinutes      Int          @default(0)
+
+  // Computed by PricingService from travelDistanceKm.
+  priceLkr              Decimal      @db.Decimal(10, 2)
+
+  // Optional FK back to catalog if destination came from the seeded list.
+  destinationCatalogId  String?
+  destinationCatalog    Destination? @relation(fields: [destinationCatalogId], references: [id])
+
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@index([planId])
+  @@index([dayPlanId, sequenceInDay])
+}

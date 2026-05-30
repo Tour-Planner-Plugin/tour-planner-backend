@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is gitignored.
+
+aws_region     = "ap-southeast-2"
+project_name   = "tour-planner"
+github_org     = "Tour-Planner-Plugin"
+# github_repos = ["tour-planner-backend"]   # restrict to specific repos; omit for whole org
+instance_type  = "t3.small"
+container_port = 3000
+desired_count  = 1
+vpc_cidr       = "10.20.0.0/16"
+
+# Secrets — this file is gitignored. Fill in real values before terraform apply.
+database_url             = "postgresql://<user>:<password>@<host>.pooler.supabase.com:5432/postgres"
+direct_url               = "postgresql://<user>:<password>@<host>.supabase.co:5432/postgres"
+google_maps_api_key      = "AIza..."
+pickme_rides_handoff_url = "https://..."

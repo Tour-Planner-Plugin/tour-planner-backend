@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from './scheduler.service';
+import { PricingService } from './pricing.service';
+import { HandoffService } from './handoff.service';
 import { MapsService } from '../maps/maps.service';
 import { CreateRideDto } from './dto/create-ride.dto';
 import { UpdateRideDto } from './dto/update-ride.dto';
@@ -13,6 +15,8 @@ export class RidesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly scheduler: SchedulerService,
+    private readonly pricing: PricingService,
+    private readonly handoff: HandoffService,
     private readonly maps: MapsService,
   ) {}
 
@@ -76,6 +80,7 @@ export class RidesService {
     });
 
     await this.scheduler.recompute(day.cluster.planId);
+    await this.pricing.recompute(day.cluster.planId);
     return ride;
   }
 
@@ -138,6 +143,17 @@ export class RidesService {
     });
 
     await this.scheduler.recompute(ride.planId);
+    await this.pricing.recompute(ride.planId);
+
+    // If the plan is already dispatched, push the edit to the mock endpoint.
+    const planStatus = await this.prisma.plan.findUnique({
+      where: { id: ride.planId },
+      select: { status: true },
+    });
+    if (planStatus?.status === 'ACTIVE') {
+      await this.handoff.dispatchSingle(id, 'UPDATE');
+    }
+
     return updated;
   }
 
@@ -149,6 +165,17 @@ export class RidesService {
         'META_RIDE_DIRECT_EDIT: meta-rides are managed via plan / cluster updates, not directly',
       );
     }
+
+    // If the plan is already dispatched, cancel the ride with the receiver
+    // BEFORE deleting so the body still has the ride data to send.
+    const planStatus = await this.prisma.plan.findUnique({
+      where: { id: ride.planId },
+      select: { status: true },
+    });
+    if (planStatus?.status === 'ACTIVE') {
+      await this.handoff.dispatchSingle(id, 'CANCEL');
+    }
+
     await this.prisma.scheduledRide.delete({ where: { id } });
     // Resequence subsequent rides in the same day so sequenceInDay stays contiguous.
     if (ride.dayPlanId) {
@@ -167,6 +194,7 @@ export class RidesService {
       );
     }
     await this.scheduler.recompute(ride.planId);
+    await this.pricing.recompute(ride.planId);
     return { id };
   }
 

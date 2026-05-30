@@ -40,8 +40,19 @@ export class PlansController {
     return this.plansService.remove(id);
   }
 
+  @Post(':id/submit')
+  submit(@Param('id') id: string) {
+    return this.plansService.submit(id);
+  }
+
+  @Post(':id/dispatch')
+  dispatch(@Param('id') id: string) {
+    return this.plansService.dispatch(id);
+  }
+
+  /** @deprecated Use /:id/dispatch — kept for older clients. */
   @Post(':id/schedule')
   schedule(@Param('id') id: string) {
-    return this.plansService.schedule(id);
+    return this.plansService.dispatch(id);
   }
 }

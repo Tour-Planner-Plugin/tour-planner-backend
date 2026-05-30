@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from '../scheduling/scheduler.service';
+import { PricingService } from '../scheduling/pricing.service';
 import { MapsService } from '../maps/maps.service';
 import { CreateDayPlanDto, DayEndTypeDto } from './dto/create-day-plan.dto';
 import { UpdateDayPlanDto } from './dto/update-day-plan.dto';
@@ -15,8 +16,15 @@ export class DayPlansService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => SchedulerService))
     private readonly scheduler: SchedulerService,
+    @Inject(forwardRef(() => PricingService))
+    private readonly pricing: PricingService,
     private readonly maps: MapsService,
   ) {}
+
+  private async recomputeBoth(planId: string) {
+    await this.scheduler.recompute(planId);
+    await this.pricing.recompute(planId);
+  }
 
   async create(clusterId: string, body: CreateDayPlanDto) {
     const cluster = await this.prisma.cluster.findUnique({
@@ -110,7 +118,7 @@ export class DayPlansService {
       }
     }
 
-    await this.scheduler.recompute(cluster.planId);
+    await this.recomputeBoth(cluster.planId);
     return dayPlan;
   }
 
@@ -130,7 +138,7 @@ export class DayPlansService {
       },
     });
 
-    await this.scheduler.recompute(day.cluster.planId);
+    await this.recomputeBoth(day.cluster.planId);
     return updated;
   }
 
@@ -141,7 +149,7 @@ export class DayPlansService {
     });
     if (!day) throw new NotFoundException(`Day plan ${id} not found`);
     await this.prisma.dayPlan.delete({ where: { id } });
-    await this.scheduler.recompute(day.cluster.planId);
+    await this.recomputeBoth(day.cluster.planId);
     return { id };
   }
 }

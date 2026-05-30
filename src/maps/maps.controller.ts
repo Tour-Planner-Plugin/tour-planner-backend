@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { MapsService } from './maps.service';
 import { DistanceQueryDto } from './dto/distance-query.dto';
+import { RouteQueryDto } from './dto/route-query.dto';
 
 @ApiTags('maps')
 @Controller('maps')
@@ -26,5 +27,10 @@ export class MapsController {
   @Post('distance')
   distance(@Body() body: DistanceQueryDto) {
     return this.mapsService.distance(body);
+  }
+
+  @Post('route')
+  route(@Body() body: RouteQueryDto) {
+    return this.mapsService.route(body);
   }
 }

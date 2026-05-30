@@ -56,10 +56,12 @@ export class PlansService {
         status: 'DRAFT',
         arrivalDateTime: arrivalDate,
         arrivalLocationName: body.arrivalLocationName,
+        arrivalLocationAddress: body.arrivalLocationAddress ?? null,
         arrivalLocationLat: body.arrivalLocationLat,
         arrivalLocationLng: body.arrivalLocationLng,
         departureDateTime: departureDate,
         departureLocationName: body.departureLocationName,
+        departureLocationAddress: body.departureLocationAddress ?? null,
         departureLocationLat: body.departureLocationLat,
         departureLocationLng: body.departureLocationLng,
       },
@@ -77,15 +79,24 @@ export class PlansService {
         ...(body.title !== undefined && { title: body.title }),
         ...(body.arrivalDateTime !== undefined && { arrivalDateTime: new Date(body.arrivalDateTime) }),
         ...(body.arrivalLocationName !== undefined && { arrivalLocationName: body.arrivalLocationName }),
+        ...(body.arrivalLocationAddress !== undefined && {
+          arrivalLocationAddress: body.arrivalLocationAddress,
+        }),
         ...(body.arrivalLocationLat !== undefined && { arrivalLocationLat: body.arrivalLocationLat }),
         ...(body.arrivalLocationLng !== undefined && { arrivalLocationLng: body.arrivalLocationLng }),
         ...(body.departureDateTime !== undefined && { departureDateTime: new Date(body.departureDateTime) }),
         ...(body.departureLocationName !== undefined && { departureLocationName: body.departureLocationName }),
+        ...(body.departureLocationAddress !== undefined && {
+          departureLocationAddress: body.departureLocationAddress,
+        }),
         ...(body.departureLocationLat !== undefined && { departureLocationLat: body.departureLocationLat }),
         ...(body.departureLocationLng !== undefined && { departureLocationLng: body.departureLocationLng }),
         // Arrival meta overrides
         ...(body.arrivalDestinationOverrideName !== undefined && {
           arrivalDestinationOverrideName: body.arrivalDestinationOverrideName,
+        }),
+        ...(body.arrivalDestinationOverrideAddress !== undefined && {
+          arrivalDestinationOverrideAddress: body.arrivalDestinationOverrideAddress,
         }),
         ...(body.arrivalDestinationOverrideLat !== undefined && {
           arrivalDestinationOverrideLat: body.arrivalDestinationOverrideLat,
@@ -100,6 +111,9 @@ export class PlansService {
         // Departure meta overrides
         ...(body.departurePickupOverrideName !== undefined && {
           departurePickupOverrideName: body.departurePickupOverrideName,
+        }),
+        ...(body.departurePickupOverrideAddress !== undefined && {
+          departurePickupOverrideAddress: body.departurePickupOverrideAddress,
         }),
         ...(body.departurePickupOverrideLat !== undefined && {
           departurePickupOverrideLat: body.departurePickupOverrideLat,

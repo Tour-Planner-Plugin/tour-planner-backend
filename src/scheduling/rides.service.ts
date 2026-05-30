@@ -1,16 +1,36 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from './scheduler.service';
+import { MapsService } from '../maps/maps.service';
 import { CreateRideDto } from './dto/create-ride.dto';
 import { UpdateRideDto } from './dto/update-ride.dto';
 import { ReorderRidesDto } from './dto/reorder-rides.dto';
 
 @Injectable()
 export class RidesService {
+  private readonly logger = new Logger(RidesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly scheduler: SchedulerService,
+    private readonly maps: MapsService,
   ) {}
+
+  private async safeDistance(
+    originLat: number,
+    originLng: number,
+    destLat: number,
+    destLng: number,
+  ): Promise<{ travelDistanceKm: number; travelDurationMinutes: number }> {
+    try {
+      const d = await this.maps.distance({ originLat, originLng, destLat, destLng });
+      return { travelDistanceKm: d.distanceKm, travelDurationMinutes: d.durationMinutes };
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.logger.warn(`Maps distance failed; storing 0/0. ${message}`);
+      return { travelDistanceKm: 0, travelDurationMinutes: 0 };
+    }
+  }
 
   // Module 3 pulls this forward from Module 4 so the Day Plan UI can add rides.
   // Distance / duration / price stay at 0 until Module 4 wires Maps + Pricing.
@@ -23,6 +43,13 @@ export class RidesService {
 
     const existing = await this.prisma.scheduledRide.count({ where: { dayPlanId } });
 
+    const { travelDistanceKm, travelDurationMinutes } = await this.safeDistance(
+      body.pickupLat,
+      body.pickupLng,
+      body.destinationLat,
+      body.destinationLng,
+    );
+
     const ride = await this.prisma.scheduledRide.create({
       data: {
         planId: day.cluster.planId,
@@ -31,17 +58,19 @@ export class RidesService {
         sequenceInDay: existing + 1,
         pickupDateTime: new Date(body.pickupDateTime),
         pickupLocationName: body.pickupLocationName,
+        pickupLocationAddress: body.pickupLocationAddress ?? null,
         pickupLat: body.pickupLat,
         pickupLng: body.pickupLng,
         destinationName: body.destinationName,
+        destinationAddress: body.destinationAddress ?? null,
         destinationLat: body.destinationLat,
         destinationLng: body.destinationLng,
         spentTimeMinutes: body.spentTimeMinutes,
         destinationCatalogId: body.destinationCatalogId,
         vehicleType: body.vehicleType ?? 'CAR',
         paymentMethod: body.paymentMethod ?? 'CASH',
-        travelDistanceKm: 0,
-        travelDurationMinutes: 0,
+        travelDistanceKm,
+        travelDurationMinutes,
         priceLkr: 0,
       },
     });
@@ -59,6 +88,20 @@ export class RidesService {
       );
     }
 
+    // Recompute distance only when any of the 4 coord fields actually changes.
+    const nextPickupLat = body.pickupLat ?? ride.pickupLat;
+    const nextPickupLng = body.pickupLng ?? ride.pickupLng;
+    const nextDestLat = body.destinationLat ?? ride.destinationLat;
+    const nextDestLng = body.destinationLng ?? ride.destinationLng;
+    const coordsChanged =
+      nextPickupLat !== ride.pickupLat ||
+      nextPickupLng !== ride.pickupLng ||
+      nextDestLat !== ride.destinationLat ||
+      nextDestLng !== ride.destinationLng;
+    const travel = coordsChanged
+      ? await this.safeDistance(nextPickupLat, nextPickupLng, nextDestLat, nextDestLng)
+      : null;
+
     const updated = await this.prisma.scheduledRide.update({
       where: { id },
       data: {
@@ -68,9 +111,15 @@ export class RidesService {
         ...(body.pickupLocationName !== undefined && {
           pickupLocationName: body.pickupLocationName,
         }),
+        ...(body.pickupLocationAddress !== undefined && {
+          pickupLocationAddress: body.pickupLocationAddress,
+        }),
         ...(body.pickupLat !== undefined && { pickupLat: body.pickupLat }),
         ...(body.pickupLng !== undefined && { pickupLng: body.pickupLng }),
         ...(body.destinationName !== undefined && { destinationName: body.destinationName }),
+        ...(body.destinationAddress !== undefined && {
+          destinationAddress: body.destinationAddress,
+        }),
         ...(body.destinationLat !== undefined && { destinationLat: body.destinationLat }),
         ...(body.destinationLng !== undefined && { destinationLng: body.destinationLng }),
         ...(body.spentTimeMinutes !== undefined && {
@@ -80,6 +129,10 @@ export class RidesService {
         ...(body.paymentMethod !== undefined && { paymentMethod: body.paymentMethod }),
         ...(body.destinationCatalogId !== undefined && {
           destinationCatalogId: body.destinationCatalogId,
+        }),
+        ...(travel && {
+          travelDistanceKm: travel.travelDistanceKm,
+          travelDurationMinutes: travel.travelDurationMinutes,
         }),
       },
     });

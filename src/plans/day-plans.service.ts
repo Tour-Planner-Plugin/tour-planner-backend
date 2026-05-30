@@ -1,6 +1,7 @@
-import { BadRequestException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from '../scheduling/scheduler.service';
+import { MapsService } from '../maps/maps.service';
 import { CreateDayPlanDto, DayEndTypeDto } from './dto/create-day-plan.dto';
 import { UpdateDayPlanDto } from './dto/update-day-plan.dto';
 
@@ -8,10 +9,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class DayPlansService {
+  private readonly logger = new Logger(DayPlansService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => SchedulerService))
     private readonly scheduler: SchedulerService,
+    private readonly maps: MapsService,
   ) {}
 
   async create(clusterId: string, body: CreateDayPlanDto) {
@@ -66,6 +70,21 @@ export class DayPlansService {
         });
         const prevHasTransit = prevLastDay?.endType === 'TRANSITION_TO_NEXT_CLUSTER';
         if (!prevHasTransit) {
+          let travelDistanceKm = 0;
+          let travelDurationMinutes = 0;
+          try {
+            const d = await this.maps.distance({
+              originLat: prevCluster.residentLocationLat,
+              originLng: prevCluster.residentLocationLng,
+              destLat: cluster.residentLocationLat,
+              destLng: cluster.residentLocationLng,
+            });
+            travelDistanceKm = d.distanceKm;
+            travelDurationMinutes = d.durationMinutes;
+          } catch (e: unknown) {
+            const message = e instanceof Error ? e.message : String(e);
+            this.logger.warn(`Maps distance failed for auto-transit ride; storing 0/0. ${message}`);
+          }
           await this.prisma.scheduledRide.create({
             data: {
               planId: cluster.planId,
@@ -82,8 +101,8 @@ export class DayPlansService {
               spentTimeMinutes: 0,
               vehicleType: 'CAR',
               paymentMethod: 'CASH',
-              travelDistanceKm: 0,
-              travelDurationMinutes: 0,
+              travelDistanceKm,
+              travelDurationMinutes,
               priceLkr: 0,
             },
           });

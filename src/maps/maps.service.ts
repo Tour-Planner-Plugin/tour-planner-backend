@@ -11,6 +11,8 @@ import { GeocodeResponseDto }      from './dto/geocode-response.dto';
 import { DistanceResponseDto }     from './dto/distance-response.dto';
 import { AutocompleteResultDto }   from './dto/autocomplete-result.dto';
 import { PlaceDetailsResponseDto } from './dto/place-details-response.dto';
+import { RouteQueryDto }           from './dto/route-query.dto';
+import { RouteResponseDto }        from './dto/route-response.dto';
 
 interface NominatimResult {
   display_name: string;
@@ -20,7 +22,11 @@ interface NominatimResult {
 
 interface OsrmResponse {
   code: string;
-  routes: Array<{ distance: number; duration: number }>;
+  routes: Array<{
+    distance: number;
+    duration: number;
+    geometry?: { coordinates: Array<[number, number]> };
+  }>;
 }
 
 const UA_HEADERS = { 'User-Agent': 'TourPlannerPoC/1.0 (hdankotuwa@gmail.com)' };
@@ -98,6 +104,38 @@ export class MapsService {
     } catch (err) {
       if (err instanceof BadRequestException) throw err;
       this.logger.error('distance failed', err);
+      throw new InternalServerErrorException('Routing service unavailable');
+    }
+  }
+
+  /**
+   * Multi-waypoint road route. Returns the full geojson polyline plus
+   * aggregate distance + duration. Used by the frontend map sheets to draw
+   * a road-following line instead of a straight crow-fly stroke.
+   */
+  async route(q: RouteQueryDto): Promise<RouteResponseDto> {
+    try {
+      const coords = q.waypoints.map((w) => `${w.lng},${w.lat}`).join(';');
+      const url = `${this.osrm}/route/v1/driving/${coords}?overview=full&geometries=geojson`;
+      const res = await fetch(url);
+      const data = (await res.json()) as OsrmResponse;
+
+      if (data.code !== 'Ok' || !data.routes.length) {
+        throw new BadRequestException('No route found between the given waypoints');
+      }
+
+      const r = data.routes[0];
+      const polyline =
+        r.geometry?.coordinates.map(([lng, lat]) => ({ lat, lng })) ?? [];
+
+      return {
+        polyline,
+        distanceKm:      Math.round((r.distance / 1000) * 10) / 10,
+        durationMinutes: Math.ceil(r.duration / 60),
+      };
+    } catch (err) {
+      if (err instanceof BadRequestException) throw err;
+      this.logger.error('route failed', err);
       throw new InternalServerErrorException('Routing service unavailable');
     }
   }

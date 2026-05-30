@@ -23,6 +23,11 @@ export class UpdatePlanDto extends PartialType(CreatePlanDto) {
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)
+  @IsString()
+  arrivalDestinationOverrideAddress?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsLatitude()
   arrivalDestinationOverrideLat?: number | null;
 
@@ -43,6 +48,11 @@ export class UpdatePlanDto extends PartialType(CreatePlanDto) {
   @ValidateIf((_, value) => value !== null)
   @IsString()
   departurePickupOverrideName?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  departurePickupOverrideAddress?: string | null;
 
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

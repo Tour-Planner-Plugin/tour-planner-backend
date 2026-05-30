@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from '../scheduling/scheduler.service';
+import { PricingService } from '../scheduling/pricing.service';
 import { CreateClusterDto } from './dto/create-cluster.dto';
 import { UpdateClusterDto } from './dto/update-cluster.dto';
 import { ReorderClustersDto } from './dto/reorder-clusters.dto';
@@ -13,7 +14,14 @@ export class ClustersService {
     private readonly prisma: PrismaService,
     @Inject(forwardRef(() => SchedulerService))
     private readonly scheduler: SchedulerService,
+    @Inject(forwardRef(() => PricingService))
+    private readonly pricing: PricingService,
   ) {}
+
+  private async recomputeBoth(planId: string) {
+    await this.scheduler.recompute(planId);
+    await this.pricing.recompute(planId);
+  }
 
   async create(planId: string, body: CreateClusterDto) {
     const plan = await this.prisma.plan.findUnique({
@@ -65,7 +73,7 @@ export class ClustersService {
       },
     });
 
-    await this.scheduler.recompute(planId);
+    await this.recomputeBoth(planId);
     return cluster;
   }
 
@@ -98,7 +106,7 @@ export class ClustersService {
       },
     });
 
-    await this.scheduler.recompute(cluster.planId);
+    await this.recomputeBoth(cluster.planId);
     return updated;
   }
 
@@ -106,7 +114,7 @@ export class ClustersService {
     const cluster = await this.prisma.cluster.findUnique({ where: { id } });
     if (!cluster) throw new NotFoundException(`Cluster ${id} not found`);
     await this.prisma.cluster.delete({ where: { id } });
-    await this.scheduler.recompute(cluster.planId);
+    await this.recomputeBoth(cluster.planId);
     return { id };
   }
 
@@ -137,7 +145,7 @@ export class ClustersService {
       ),
     ]);
 
-    await this.scheduler.recompute(planId);
+    await this.recomputeBoth(planId);
     return { planId, order: body.order };
   }
 }

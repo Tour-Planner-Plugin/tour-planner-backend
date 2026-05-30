@@ -1,5 +1,6 @@
 import { PartialType } from '@nestjs/mapped-types';
 import {
+  IsBoolean,
   IsEnum,
   IsLatitude,
   IsLongitude,
@@ -45,6 +46,10 @@ export class UpdatePlanDto extends PartialType(CreatePlanDto) {
   arrivalPaymentMethod?: PaymentMethodDto;
 
   @IsOptional()
+  @IsBoolean()
+  arrivalRideDisabled?: boolean;
+
+  @IsOptional()
   @ValidateIf((_, value) => value !== null)
   @IsString()
   departurePickupOverrideName?: string | null;
@@ -71,4 +76,8 @@ export class UpdatePlanDto extends PartialType(CreatePlanDto) {
   @IsOptional()
   @IsEnum(PaymentMethodDto)
   departurePaymentMethod?: PaymentMethodDto;
+
+  @IsOptional()
+  @IsBoolean()
+  departureRideDisabled?: boolean;
 }

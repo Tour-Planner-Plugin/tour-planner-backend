@@ -94,6 +94,18 @@ model PredefinedDayTemplate {
 }
 
 // -----------------------------------------------------------------------------
+// USER — minimal placeholder until auth lands. All PoC requests operate as the
+// single seeded test user; JWT-derived lookup replaces this in production.
+// -----------------------------------------------------------------------------
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  plans     Plan[]
+  createdAt DateTime @default(now())
+}
+
+// -----------------------------------------------------------------------------
 // USER PLAN — editable workspace
 // -----------------------------------------------------------------------------
 enum PlanStatus {

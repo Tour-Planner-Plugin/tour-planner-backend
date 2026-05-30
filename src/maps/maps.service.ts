@@ -5,14 +5,13 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { DistanceQueryDto } from './dto/distance-query.dto';
 import { GeocodeResponseDto } from './dto/geocode-response.dto';
 import { DistanceResponseDto } from './dto/distance-response.dto';
 import { AutocompleteResultDto } from './dto/autocomplete-result.dto';
 import { PlaceDetailsResponseDto } from './dto/place-details-response.dto';
 
-// Nominatim (OpenStreetMap) response shapes
 interface NominatimResult {
   place_id: number;
   display_name: string;
@@ -32,28 +31,29 @@ interface OsrmResponse {
 
 const NOMINATIM_BASE = 'https://nominatim.openstreetmap.org';
 const OSRM_BASE = 'https://router.project-osrm.org';
-// Nominatim policy: identify your app in User-Agent
 const NOMINATIM_HEADERS = { 'User-Agent': 'TourPlannerPoC/1.0 (hdankotuwa@gmail.com)' };
 
-/**
- * Maps service backed by free open APIs so the app works without a paid
- * Google key. The browser still renders map tiles with the JS API demo key.
- *
- * Autocomplete / geocode / place-details → Nominatim (OpenStreetMap)
- * Distance / duration                    → OSRM public routing engine
- *
- * placeId convention: we encode "lat,lng" directly so placeDetails() can
- * resolve coordinates instantly without a second network call.
- */
+// Round coordinates to 4 decimal places (~11 m precision) for cache keys.
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
 @Injectable()
 export class MapsService {
   private readonly logger = new Logger(MapsService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   // ── Geocoding ──────────────────────────────────────────────────────────────
 
   async geocode(query: string): Promise<GeocodeResponseDto> {
+    const normalizedQuery = query.trim().toLowerCase();
+
+    const cached = await this.prisma.geocodeCache.findUnique({
+      where: { query: normalizedQuery },
+    });
+    if (cached) {
+      return { lat: cached.lat, lng: cached.lng, formattedAddress: cached.formattedAddress };
+    }
+
     try {
       const url =
         `${NOMINATIM_BASE}/search` +
@@ -64,11 +64,18 @@ export class MapsService {
       if (!data.length) {
         throw new NotFoundException(`No geocoding result for "${query}"`);
       }
-      return {
+
+      const result: GeocodeResponseDto = {
         lat: parseFloat(data[0].lat),
         lng: parseFloat(data[0].lon),
         formattedAddress: data[0].display_name,
       };
+
+      await this.prisma.geocodeCache.create({
+        data: { query: normalizedQuery, ...result },
+      });
+
+      return result;
     } catch (err) {
       if (err instanceof NotFoundException) throw err;
       this.logger.error('geocode failed', err);
@@ -89,7 +96,6 @@ export class MapsService {
       const res = await fetch(url, { headers: NOMINATIM_HEADERS });
       const data = (await res.json()) as NominatimResult[];
 
-      // Encode lat,lng as the placeId so placeDetails() needs no extra call.
       return data.map((item) => ({
         placeId: `${item.lat},${item.lon}`,
         description: item.display_name,
@@ -107,7 +113,6 @@ export class MapsService {
     _sessionToken?: string,
   ): Promise<PlaceDetailsResponseDto> {
     try {
-      // placeId is "lat,lng" — decode directly; reverse-geocode for the label.
       const [latStr, lngStr] = placeId.split(',');
       const lat = parseFloat(latStr);
       const lng = parseFloat(lngStr);
@@ -116,9 +121,7 @@ export class MapsService {
         throw new BadRequestException(`Invalid placeId format: "${placeId}"`);
       }
 
-      const url =
-        `${NOMINATIM_BASE}/reverse` +
-        `?lat=${lat}&lon=${lng}&format=json`;
+      const url = `${NOMINATIM_BASE}/reverse?lat=${lat}&lon=${lng}&format=json`;
       const res = await fetch(url, { headers: NOMINATIM_HEADERS });
       const data = (await res.json()) as { display_name?: string };
 
@@ -138,6 +141,18 @@ export class MapsService {
   // ── Distance Matrix ────────────────────────────────────────────────────────
 
   async distance(q: DistanceQueryDto): Promise<DistanceResponseDto> {
+    const oLat = r4(q.originLat);
+    const oLng = r4(q.originLng);
+    const dLat = r4(q.destLat);
+    const dLng = r4(q.destLng);
+
+    const cached = await this.prisma.routeCache.findUnique({
+      where: { originLat_originLng_destLat_destLng: { originLat: oLat, originLng: oLng, destLat: dLat, destLng: dLng } },
+    });
+    if (cached) {
+      return { distanceKm: cached.distanceKm, durationMinutes: cached.durationMinutes };
+    }
+
     try {
       // OSRM expects longitude first: /route/v1/driving/lng,lat;lng,lat
       const url =
@@ -151,10 +166,16 @@ export class MapsService {
       }
 
       const route = data.routes[0];
-      return {
+      const result: DistanceResponseDto = {
         distanceKm: Math.round((route.distance / 1000) * 10) / 10,
         durationMinutes: Math.ceil(route.duration / 60),
       };
+
+      await this.prisma.routeCache.create({
+        data: { originLat: oLat, originLng: oLng, destLat: dLat, destLng: dLng, ...result },
+      });
+
+      return result;
     } catch (err) {
       if (err instanceof BadRequestException) throw err;
       this.logger.error('distance failed', err);

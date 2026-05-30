@@ -44,3 +44,8 @@ output "aws_region" {
   description = "GitHub variable: AWS_REGION"
   value       = var.aws_region
 }
+
+output "api_gateway_url" {
+  description = "HTTPS invoke URL — set this as VITE_API_BASE_URL (or REACT_APP_API_BASE_URL) in Amplify."
+  value       = aws_apigatewayv2_stage.default.invoke_url
+}

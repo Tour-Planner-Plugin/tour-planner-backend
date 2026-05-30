@@ -33,6 +33,10 @@ export class CreateRideDto {
   @IsString()
   pickupLocationName!: string;
 
+  @IsOptional()
+  @IsString()
+  pickupLocationAddress?: string;
+
   @IsLatitude()
   pickupLat!: number;
 
@@ -41,6 +45,10 @@ export class CreateRideDto {
 
   @IsString()
   destinationName!: string;
+
+  @IsOptional()
+  @IsString()
+  destinationAddress?: string;
 
   @IsLatitude()
   destinationLat!: number;

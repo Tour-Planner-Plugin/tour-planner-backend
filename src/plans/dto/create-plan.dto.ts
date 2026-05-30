@@ -1,4 +1,4 @@
-import { IsDateString, IsLatitude, IsLongitude, IsString } from 'class-validator';
+import { IsDateString, IsLatitude, IsLongitude, IsOptional, IsString } from 'class-validator';
 
 export class CreatePlanDto {
   @IsString()
@@ -9,6 +9,10 @@ export class CreatePlanDto {
 
   @IsString()
   arrivalLocationName!: string;
+
+  @IsOptional()
+  @IsString()
+  arrivalLocationAddress?: string;
 
   @IsLatitude()
   arrivalLocationLat!: number;
@@ -21,6 +25,10 @@ export class CreatePlanDto {
 
   @IsString()
   departureLocationName!: string;
+
+  @IsOptional()
+  @IsString()
+  departureLocationAddress?: string;
 
   @IsLatitude()
   departureLocationLat!: number;

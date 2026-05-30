@@ -100,28 +100,32 @@ model Plan {
   status                PlanStatus @default(DRAFT)
 
   // Arrival / departure meta — drive the meta-rides
-  arrivalDateTime       DateTime
-  arrivalLocationName   String
-  arrivalLocationLat    Float
-  arrivalLocationLng    Float
-  departureDateTime     DateTime
-  departureLocationName String
-  departureLocationLat  Float
-  departureLocationLng  Float
+  arrivalDateTime         DateTime
+  arrivalLocationName     String
+  arrivalLocationAddress  String?
+  arrivalLocationLat      Float
+  arrivalLocationLng      Float
+  departureDateTime       DateTime
+  departureLocationName   String
+  departureLocationAddress String?
+  departureLocationLat    Float
+  departureLocationLng    Float
 
   // Arrival meta-ride config. When the override fields are set, the arrival
   // ride drops the user at that destination (instead of the first cluster's
   // residence) and the first ride of cluster 1 starts from there.
-  arrivalDestinationOverrideName String?
-  arrivalDestinationOverrideLat  Float?
-  arrivalDestinationOverrideLng  Float?
-  arrivalVehicleType             VehicleType   @default(CAR)
-  arrivalPaymentMethod           PaymentMethod @default(CASH)
+  arrivalDestinationOverrideName    String?
+  arrivalDestinationOverrideAddress String?
+  arrivalDestinationOverrideLat     Float?
+  arrivalDestinationOverrideLng     Float?
+  arrivalVehicleType                VehicleType   @default(CAR)
+  arrivalPaymentMethod              PaymentMethod @default(CASH)
 
   // Departure meta-ride config. When the override fields are set, the
   // departure ride picks up at that location (instead of the last cluster's
   // residence) — typically the last destination of the last day.
   departurePickupOverrideName    String?
+  departurePickupOverrideAddress String?
   departurePickupOverrideLat     Float?
   departurePickupOverrideLng     Float?
   departureVehicleType           VehicleType   @default(CAR)
@@ -231,9 +235,11 @@ model ScheduledRide {
 
   pickupDateTime        DateTime
   pickupLocationName    String
+  pickupLocationAddress String?
   pickupLat             Float
   pickupLng             Float
   destinationName       String
+  destinationAddress    String?
   destinationLat        Float
   destinationLng        Float
 

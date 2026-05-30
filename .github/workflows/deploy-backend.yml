@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   deploy:
+    environment: dev
     runs-on: ubuntu-latest
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}

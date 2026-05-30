@@ -11,4 +11,9 @@ export const envValidationSchema = Joi.object({
   GOOGLE_MAPS_API_KEY: Joi.string().allow('').default(''),
 
   PICKME_RIDES_HANDOFF_URL: Joi.string().uri().required(),
+
+  // Open-source geocoding / routing services. Defaults point to the public
+  // instances; override in production to use a self-hosted or paid instance.
+  NOMINATIM_URL: Joi.string().uri().default('https://nominatim.openstreetmap.org'),
+  OSRM_URL: Joi.string().uri().default('https://router.project-osrm.org'),
 });

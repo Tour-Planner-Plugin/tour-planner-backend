@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DistanceQueryDto }        from './dto/distance-query.dto';
 import { GeocodeResponseDto }      from './dto/geocode-response.dto';
 import { DistanceResponseDto }     from './dto/distance-response.dto';
@@ -22,14 +23,19 @@ interface OsrmResponse {
   routes: Array<{ distance: number; duration: number }>;
 }
 
-const NOMINATIM  = 'https://nominatim.openstreetmap.org';
-const OSRM       = 'https://router.project-osrm.org';
 const UA_HEADERS = { 'User-Agent': 'TourPlannerPoC/1.0 (hdankotuwa@gmail.com)' };
 
 
 @Injectable()
 export class MapsService {
   private readonly logger = new Logger(MapsService.name);
+  private readonly nominatim: string;
+  private readonly osrm: string;
+
+  constructor(private readonly config: ConfigService) {
+    this.nominatim = config.get<string>('NOMINATIM_URL', 'https://nominatim.openstreetmap.org');
+    this.osrm      = config.get<string>('OSRM_URL', 'https://router.project-osrm.org');
+  }
 
   // ── Public methods ────────────────────────────────────────────────────────
 
@@ -69,7 +75,7 @@ export class MapsService {
     }
 
     try {
-      const res  = await fetch(`${NOMINATIM}/reverse?lat=${lat}&lon=${lng}&format=json`, { headers: UA_HEADERS });
+      const res  = await fetch(`${this.nominatim}/reverse?lat=${lat}&lon=${lng}&format=json`, { headers: UA_HEADERS });
       const data = (await res.json()) as { display_name?: string };
       return { placeId, lat, lng, formattedAddress: data.display_name ?? placeId };
     } catch (err) {
@@ -81,7 +87,7 @@ export class MapsService {
   async distance(q: DistanceQueryDto): Promise<DistanceResponseDto> {
     try {
       // OSRM requires longitude-first coordinate order.
-      const url  = `${OSRM}/route/v1/driving/${q.originLng},${q.originLat};${q.destLng},${q.destLat}?overview=false`;
+      const url  = `${this.osrm}/route/v1/driving/${q.originLng},${q.originLat};${q.destLng},${q.destLat}?overview=false`;
       const res  = await fetch(url);
       const data = (await res.json()) as OsrmResponse;
 
@@ -103,7 +109,7 @@ export class MapsService {
   // ── Private helpers ───────────────────────────────────────────────────────
 
   private async nominatimSearch(query: string, limit: number): Promise<NominatimResult[]> {
-    const url = `${NOMINATIM}/search?q=${encodeURIComponent(query)}&format=json&limit=${limit}&countrycodes=lk`;
+    const url = `${this.nominatim}/search?q=${encodeURIComponent(query)}&format=json&limit=${limit}&countrycodes=lk`;
     const res = await fetch(url, { headers: UA_HEADERS });
     return res.json() as Promise<NominatimResult[]>;
   }

@@ -92,6 +92,21 @@ data "aws_iam_policy_document" "github_actions" {
     actions   = ["iam:PassRole"]
     resources = [aws_iam_role.task_execution.arn, aws_iam_role.task.arn]
   }
+
+  # Read SSM secrets during the deploy job (e.g. to run prisma migrate deploy).
+  statement {
+    sid     = "SsmReadSecrets"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      for p in aws_ssm_parameter.secrets : p.arn
+    ]
+  }
+
+  statement {
+    sid       = "SsmDecrypt"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions" {

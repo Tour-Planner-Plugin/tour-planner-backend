@@ -5,8 +5,8 @@ import { PrismaService } from '../common/prisma/prisma.service';
 
 /**
  * Mocks the PickMe scheduled-rides handoff. In production this would POST the
- * finalised plan to the real PickMe API. For the PoC we POST to ourselves
- * (PICKME_RIDES_HANDOFF_URL points at /mock/pickme-handoff below).
+ * finalised plan to the real PickMe API. For the PoC we simulate the handoff
+ * locally without an outbound HTTP call.
  */
 @Injectable()
 export class HandoffService {
@@ -15,10 +15,29 @@ export class HandoffService {
     private readonly config: ConfigService,
   ) {}
 
-  // TODO: gather rides, POST to PICKME_RIDES_HANDOFF_URL, update ride.status = HANDED_OFF,
-  // plan.status = SCHEDULED.
-  async submit(_planId: string): Promise<HandoffResult> {
-    throw new Error('Not implemented');
+  async submit(planId: string): Promise<HandoffResult> {
+    const rides = await this.prisma.scheduledRide.findMany({
+      where: { planId },
+      select: { id: true },
+    });
+
+    // Simulate deterministic PickMe refs (mirrors what /mock/pickme-handoff returns).
+    const handoffRefs = rides.map((r, i) => ({
+      rideId: r.id,
+      pickmeRef: `PKM-${String(i + 1).padStart(5, '0')}`,
+    }));
+
+    await this.prisma.scheduledRide.updateMany({
+      where: { planId },
+      data: { status: 'HANDED_OFF' },
+    });
+
+    await this.prisma.plan.update({
+      where: { id: planId },
+      data: { status: 'SCHEDULED' },
+    });
+
+    return { planId, status: 'SCHEDULED', handoffRefs };
   }
 }
 

@@ -6,11 +6,13 @@ export enum DayEndTypeDto {
 }
 
 export class CreateDayPlanDto {
+  @IsOptional()
   @IsDateString()
-  date!: string;
+  date?: string;
 
+  @IsOptional()
   @IsDateString()
-  startTime!: string;
+  startTime?: string;
 
   @IsOptional()
   @IsEnum(DayEndTypeDto)

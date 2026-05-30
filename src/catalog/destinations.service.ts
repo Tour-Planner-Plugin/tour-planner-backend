@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { ListDestinationsQueryDto } from './dto/list-destinations-query.dto';
 
@@ -6,13 +6,21 @@ import { ListDestinationsQueryDto } from './dto/list-destinations-query.dto';
 export class DestinationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // TODO: list with optional city/category filter
-  async list(_query: ListDestinationsQueryDto) {
-    throw new Error('Not implemented');
+  async list(query: ListDestinationsQueryDto) {
+    return this.prisma.destination.findMany({
+      where: {
+        ...(query.city && { city: query.city }),
+        ...(query.category && { category: query.category }),
+      },
+      orderBy: { name: 'asc' },
+      skip: ((query.page ?? 1) - 1) * (query.pageSize ?? 20),
+      take: query.pageSize ?? 20,
+    });
   }
 
-  // TODO: get one
-  async findOne(_id: string) {
-    throw new Error('Not implemented');
+  async findOne(id: string) {
+    const dest = await this.prisma.destination.findUnique({ where: { id } });
+    if (!dest) throw new NotFoundException(`Destination ${id} not found`);
+    return dest;
   }
 }

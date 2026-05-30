@@ -1,4 +1,4 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { SchedulerService } from '../scheduling/scheduler.service';
 import { HandoffService } from '../scheduling/handoff.service';
@@ -15,32 +15,87 @@ export class PlansService {
     private readonly handoff: HandoffService,
   ) {}
 
-  // TODO: list user's plans
-  async list(_userId: string) {
-    throw new Error('Not implemented');
+  async list(userId: string) {
+    return this.prisma.plan.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
-  // TODO: full plan tree
-  async findOne(_id: string) {
-    throw new Error('Not implemented');
+  async findOne(id: string) {
+    const plan = await this.prisma.plan.findUnique({
+      where: { id },
+      include: {
+        clusters: {
+          orderBy: { sequenceOrder: 'asc' },
+          include: {
+            dayPlans: { orderBy: { dayIndex: 'asc' } },
+          },
+        },
+        rides: {
+          orderBy: [{ dayPlanId: 'asc' }, { sequenceInDay: 'asc' }],
+        },
+      },
+    });
+    if (!plan) throw new NotFoundException(`Plan ${id} not found`);
+    return plan;
   }
 
-  // TODO: create blank plan (arrival + departure only)
-  async create(_userId: string, _body: CreatePlanDto) {
-    throw new Error('Not implemented');
+  async create(userId: string, body: CreatePlanDto) {
+    const plan = await this.prisma.plan.create({
+      data: {
+        userId,
+        title: body.title,
+        arrivalDateTime: new Date(body.arrivalDateTime),
+        arrivalLocationName: body.arrivalLocationName,
+        arrivalLocationLat: body.arrivalLocationLat,
+        arrivalLocationLng: body.arrivalLocationLng,
+        departureDateTime: new Date(body.departureDateTime),
+        departureLocationName: body.departureLocationName,
+        departureLocationLat: body.departureLocationLat,
+        departureLocationLng: body.departureLocationLng,
+      },
+    });
+    return this.findOne(plan.id);
   }
 
-  // TODO: update arrival / departure / title; trigger scheduler.recompute
-  async update(_id: string, _body: UpdatePlanDto) {
-    throw new Error('Not implemented');
+  async update(id: string, body: UpdatePlanDto) {
+    await this.prisma.plan.update({
+      where: { id },
+      data: {
+        ...(body.title !== undefined && { title: body.title }),
+        ...(body.arrivalDateTime && { arrivalDateTime: new Date(body.arrivalDateTime) }),
+        ...(body.arrivalLocationName !== undefined && {
+          arrivalLocationName: body.arrivalLocationName,
+        }),
+        ...(body.arrivalLocationLat !== undefined && {
+          arrivalLocationLat: body.arrivalLocationLat,
+        }),
+        ...(body.arrivalLocationLng !== undefined && {
+          arrivalLocationLng: body.arrivalLocationLng,
+        }),
+        ...(body.departureDateTime && { departureDateTime: new Date(body.departureDateTime) }),
+        ...(body.departureLocationName !== undefined && {
+          departureLocationName: body.departureLocationName,
+        }),
+        ...(body.departureLocationLat !== undefined && {
+          departureLocationLat: body.departureLocationLat,
+        }),
+        ...(body.departureLocationLng !== undefined && {
+          departureLocationLng: body.departureLocationLng,
+        }),
+      },
+    });
+    await this.scheduler.recompute(id);
+    return this.findOne(id);
   }
 
-  async remove(_id: string) {
-    throw new Error('Not implemented');
+  async remove(id: string) {
+    await this.prisma.plan.delete({ where: { id } });
   }
 
-  // TODO: finalise plan → hand off to PickMe stub, transition status to SCHEDULED
-  async schedule(_id: string) {
-    throw new Error('Not implemented');
+  async schedule(id: string) {
+    await this.handoff.submit(id);
+    return this.findOne(id);
   }
 }

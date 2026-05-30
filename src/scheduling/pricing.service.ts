@@ -12,7 +12,6 @@ import { PrismaService } from '../common/prisma/prisma.service';
  */
 @Injectable()
 export class PricingService {
-  // PoC constants — could move to a RidePriceConfig table later (see docs/database.md).
   static readonly BASE_FARE_LKR = 200;
   static readonly PER_KM_RATE_LKR = 75;
   static readonly CLUSTER_DISCOUNT_PERCENT = 5;
@@ -24,12 +23,51 @@ export class PricingService {
     return PricingService.BASE_FARE_LKR + PricingService.PER_KM_RATE_LKR * distanceKm;
   }
 
-  /**
-   * Recompute every ride.priceLkr in the plan, then roll up cluster totals,
-   * then plan total. Called by SchedulerService.recompute at the end of a cascade.
-   */
-  async recompute(_planId: string): Promise<void> {
-    // TODO: bulk update ride prices, then cluster totals + discounts, then plan total.
-    throw new Error('Not implemented');
+  async recompute(planId: string): Promise<void> {
+    // 1. Recompute every intra-day ride price.
+    const allRides = await this.prisma.scheduledRide.findMany({ where: { planId } });
+    for (const ride of allRides) {
+      await this.prisma.scheduledRide.update({
+        where: { id: ride.id },
+        data: { priceLkr: this.computeRidePriceLkr(ride.travelDistanceKm) },
+      });
+    }
+
+    // 2. Recompute each cluster total + discount.
+    const clusters = await this.prisma.cluster.findMany({
+      where: { planId },
+      include: { dayPlans: { include: { rides: true } } },
+    });
+
+    for (const cluster of clusters) {
+      const clusterRides = cluster.dayPlans.flatMap((d) => d.rides);
+      const discountPercent =
+        clusterRides.length >= PricingService.CLUSTER_DISCOUNT_MIN_RIDES
+          ? PricingService.CLUSTER_DISCOUNT_PERCENT
+          : 0;
+      const subtotal = clusterRides.reduce(
+        (sum, r) => sum + this.computeRidePriceLkr(r.travelDistanceKm),
+        0,
+      );
+      await this.prisma.cluster.update({
+        where: { id: cluster.id },
+        data: { totalPriceLkr: subtotal * (1 - discountPercent / 100), discountPercent },
+      });
+    }
+
+    // 3. Recompute plan total = cluster totals + meta-ride prices.
+    const updatedClusters = await this.prisma.cluster.findMany({ where: { planId } });
+    const metaRides = await this.prisma.scheduledRide.findMany({
+      where: { planId, dayPlanId: null },
+    });
+    const clusterTotal = updatedClusters.reduce((sum, c) => sum + Number(c.totalPriceLkr), 0);
+    const metaTotal = metaRides.reduce(
+      (sum, r) => sum + this.computeRidePriceLkr(r.travelDistanceKm),
+      0,
+    );
+    await this.prisma.plan.update({
+      where: { id: planId },
+      data: { totalPriceLkr: clusterTotal + metaTotal },
+    });
   }
 }

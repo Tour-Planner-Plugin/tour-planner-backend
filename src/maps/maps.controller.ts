@@ -18,6 +18,11 @@ export class MapsController {
     return this.mapsService.autocomplete(q, sessionToken);
   }
 
+  @Get('place-details')
+  placeDetails(@Query('placeId') placeId: string, @Query('sessionToken') sessionToken?: string) {
+    return this.mapsService.placeDetails(placeId, sessionToken);
+  }
+
   @Post('distance')
   distance(@Body() body: DistanceQueryDto) {
     return this.mapsService.distance(body);

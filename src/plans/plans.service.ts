@@ -169,26 +169,33 @@ export class PlansService {
   }
 
   /**
-   * DRAFT → SCHEDULED. Materialises ARRIVAL_META / DEPARTURE_META rows from the
-   * current Plan-level config so the rides table holds every leg of the tour.
+   * DRAFT → ACTIVE in one step. Materialises ARRIVAL_META / DEPARTURE_META rows
+   * (if not disabled / not already present), recomputes prices, then dispatches
+   * every ScheduledRide individually to the mock PickMe handoff endpoint.
+   * "Submit" + "Dispatch" used to be two transitions; the intermediate state
+   * carried no real work so the PoC collapsed them.
    */
-  async submit(id: string) {
-    const plan = await this.findOne(id);
-    if (plan.status !== 'DRAFT') {
-      throw new BadRequestException(`Plan is ${plan.status}; only DRAFT plans can be submitted`);
+  async dispatch(id: string) {
+    const initial = await this.findOne(id);
+    if (initial.status !== 'DRAFT') {
+      throw new BadRequestException(
+        `Plan is ${initial.status}; only DRAFT plans can be scheduled`,
+      );
     }
 
-    const firstCluster = plan.clusters[0] ?? null;
-    const lastCluster = plan.clusters[plan.clusters.length - 1] ?? null;
+    const firstCluster = initial.clusters[0] ?? null;
+    const lastCluster = initial.clusters[initial.clusters.length - 1] ?? null;
+    const existingMetaTypes = new Set(
+      initial.rides.filter((r) => !r.dayPlanId).map((r) => r.rideType),
+    );
 
-    // Build the arrival meta-ride payload (skip if disabled or no first cluster).
     const arrivalPayload =
-      !plan.arrivalRideDisabled && firstCluster
-        ? await this.buildArrivalMetaPayload(plan, firstCluster)
+      !initial.arrivalRideDisabled && firstCluster && !existingMetaTypes.has('ARRIVAL_META')
+        ? await this.buildArrivalMetaPayload(initial, firstCluster)
         : null;
     const departurePayload =
-      !plan.departureRideDisabled && lastCluster
-        ? await this.buildDepartureMetaPayload(plan, lastCluster)
+      !initial.departureRideDisabled && lastCluster && !existingMetaTypes.has('DEPARTURE_META')
+        ? await this.buildDepartureMetaPayload(initial, lastCluster)
         : null;
 
     await this.prisma.$transaction(async (tx) => {
@@ -198,32 +205,12 @@ export class PlansService {
       if (departurePayload) {
         await tx.scheduledRide.create({ data: departurePayload });
       }
-      await tx.plan.update({ where: { id }, data: { status: 'SCHEDULED' } });
     });
 
-    await this.scheduler.recompute(id);
     await this.pricing.recompute(id);
-    return this.findOne(id);
-  }
 
-  /**
-   * SCHEDULED → ACTIVE. Dispatches every ScheduledRide to the mock PickMe
-   * handoff endpoint, one HTTP call per ride (no batching). Each ride that
-   * succeeds transitions to HANDED_OFF; once every dispatch is done the plan
-   * itself transitions to ACTIVE.
-   */
-  async dispatch(id: string) {
+    // Reload now that meta-rides exist + prices are set, then dispatch each ride.
     const plan = await this.findOne(id);
-    if (plan.status !== 'SCHEDULED') {
-      throw new BadRequestException(
-        `Plan is ${plan.status}; only SCHEDULED plans can be dispatched`,
-      );
-    }
-
-    // Sort: meta-rides outside a day first (arrival), then intra-day rides,
-    // then any meta-rides after (departure). The simplest stable ordering is
-    // by rideType (ARRIVAL_META < INTRA_DAY < DEPARTURE_META) then by
-    // dayPlan.dayIndex then sequenceInDay. We resolve dayIndex via lookup.
     const dayIndexByDay = new Map<string, number>();
     for (const c of plan.clusters) {
       for (const d of c.dayPlans) {

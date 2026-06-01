@@ -37,15 +37,56 @@ export class RidesService {
   }
 
   // Module 3 pulls this forward from Module 4 so the Day Plan UI can add rides.
-  // Distance / duration / price stay at 0 until Module 4 wires Maps + Pricing.
+  // When the day already has a "closing" ride (return-to-residence or transit
+  // to the next cluster), we keep it last by inserting the new ride into its
+  // slot and shifting the closing ride down + repointing its pickup at the
+  // new destination. The frontend treats the closing ride as a separate UI
+  // element (rendered below the Add destination button).
   async create(dayPlanId: string, body: CreateRideDto) {
     const day = await this.prisma.dayPlan.findUnique({
       where: { id: dayPlanId },
-      include: { cluster: true },
+      include: {
+        cluster: {
+          include: {
+            plan: {
+              include: {
+                clusters: { orderBy: { sequenceOrder: 'asc' } },
+              },
+            },
+          },
+        },
+      },
     });
     if (!day) throw new NotFoundException(`Day plan ${dayPlanId} not found`);
 
-    const existing = await this.prisma.scheduledRide.count({ where: { dayPlanId } });
+    const existingRides = await this.prisma.scheduledRide.findMany({
+      where: { dayPlanId },
+      orderBy: { sequenceInDay: 'asc' },
+    });
+    const lastRide = existingRides[existingRides.length - 1];
+
+    // Where does the day "close"? Cluster residence for RETURN_TO_RESIDENT,
+    // next cluster's residence for TRANSITION_TO_NEXT_CLUSTER.
+    const closingTarget = (() => {
+      if (day.endType === 'RETURN_TO_RESIDENT') {
+        return {
+          lat: day.cluster.residentLocationLat,
+          lng: day.cluster.residentLocationLng,
+        };
+      }
+      const sortedClusters = day.cluster.plan.clusters;
+      const idx = sortedClusters.findIndex((c) => c.id === day.clusterId);
+      const next = idx >= 0 && idx < sortedClusters.length - 1 ? sortedClusters[idx + 1] : null;
+      return next
+        ? { lat: next.residentLocationLat, lng: next.residentLocationLng }
+        : null;
+    })();
+    const isAtClosingTarget = (lat: number, lng: number) =>
+      !!closingTarget &&
+      Math.abs(lat - closingTarget.lat) < 1e-6 &&
+      Math.abs(lng - closingTarget.lng) < 1e-6;
+    const lastIsClosing =
+      !!lastRide && isAtClosingTarget(lastRide.destinationLat, lastRide.destinationLng);
 
     const { travelDistanceKm, travelDurationMinutes } = await this.safeDistance(
       body.pickupLat,
@@ -54,12 +95,82 @@ export class RidesService {
       body.destinationLng,
     );
 
+    if (lastIsClosing && lastRide) {
+      // Insert new ride at the closing's slot; bump closing down + repoint
+      // its pickup at the new destination so the chain stays valid.
+      const newRideSeq = lastRide.sequenceInDay ?? existingRides.length;
+      const newRidePickupMs = new Date(body.pickupDateTime).getTime();
+      const closingTravel = await this.safeDistance(
+        body.destinationLat,
+        body.destinationLng,
+        lastRide.destinationLat,
+        lastRide.destinationLng,
+      );
+      const closingPickupMs =
+        newRidePickupMs +
+        travelDurationMinutes * 60_000 +
+        body.spentTimeMinutes * 60_000;
+
+      const ride = await this.prisma.$transaction(async (tx) => {
+        // Temporarily move closing out of the way to avoid any future unique
+        // collisions on (dayPlanId, sequenceInDay) — currently just an index,
+        // but cheap insurance.
+        await tx.scheduledRide.update({
+          where: { id: lastRide.id },
+          data: { sequenceInDay: -1 },
+        });
+        const created = await tx.scheduledRide.create({
+          data: {
+            planId: day.cluster.planId,
+            rideType: 'INTRA_DAY',
+            dayPlanId,
+            sequenceInDay: newRideSeq,
+            pickupDateTime: new Date(body.pickupDateTime),
+            pickupLocationName: body.pickupLocationName,
+            pickupLocationAddress: body.pickupLocationAddress ?? null,
+            pickupLat: body.pickupLat,
+            pickupLng: body.pickupLng,
+            destinationName: body.destinationName,
+            destinationAddress: body.destinationAddress ?? null,
+            destinationLat: body.destinationLat,
+            destinationLng: body.destinationLng,
+            spentTimeMinutes: body.spentTimeMinutes,
+            destinationCatalogId: body.destinationCatalogId,
+            vehicleType: body.vehicleType ?? 'CAR',
+            paymentMethod: body.paymentMethod ?? 'CASH',
+            travelDistanceKm,
+            travelDurationMinutes,
+            priceLkr: 0,
+          },
+        });
+        await tx.scheduledRide.update({
+          where: { id: lastRide.id },
+          data: {
+            sequenceInDay: newRideSeq + 1,
+            pickupLocationName: body.destinationName,
+            pickupLocationAddress: body.destinationAddress ?? null,
+            pickupLat: body.destinationLat,
+            pickupLng: body.destinationLng,
+            pickupDateTime: new Date(closingPickupMs),
+            travelDistanceKm: closingTravel.travelDistanceKm,
+            travelDurationMinutes: closingTravel.travelDurationMinutes,
+          },
+        });
+        return created;
+      });
+
+      await this.scheduler.recompute(day.cluster.planId);
+      await this.pricing.recompute(day.cluster.planId);
+      return ride;
+    }
+
+    // No closing ride — append at the end as before.
     const ride = await this.prisma.scheduledRide.create({
       data: {
         planId: day.cluster.planId,
         rideType: 'INTRA_DAY',
         dayPlanId,
-        sequenceInDay: existing + 1,
+        sequenceInDay: existingRides.length + 1,
         pickupDateTime: new Date(body.pickupDateTime),
         pickupLocationName: body.pickupLocationName,
         pickupLocationAddress: body.pickupLocationAddress ?? null,

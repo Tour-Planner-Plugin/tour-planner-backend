@@ -43,7 +43,9 @@ model PredefinedPlan {
   id            String                      @id @default(uuid())
   title         String
   description   String?
-  imageUrl      String?
+  // Up to 10 photo URLs. Application-level cap (no DB constraint).
+  // First URL is the card hero; remaining open in the lightbox.
+  imageUrls     String[]                    @default([])
   totalDays     Int
   baseHotelCity String?
   tags          String[]

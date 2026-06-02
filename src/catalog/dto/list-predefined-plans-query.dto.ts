@@ -12,4 +12,9 @@ export class ListPredefinedPlansQueryDto extends PaginationDto {
   @IsOptional()
   @IsString()
   baseHotelCity?: string;
+
+  /** Single tag — match if `tags` array contains it. Multi-tag is a follow-up. */
+  @IsOptional()
+  @IsString()
+  tag?: string;
 }

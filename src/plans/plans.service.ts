@@ -89,6 +89,28 @@ export class PlansService {
   async update(id: string, body: UpdatePlanDto) {
     const existing = await this.prisma.plan.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException(`Plan ${id} not found`);
+
+    // If both dates are about to be set, validate ordering. Otherwise validate
+    // against the existing value to catch "moved arrival past departure" etc.
+    if (body.arrivalDateTime !== undefined || body.departureDateTime !== undefined) {
+      const nextArrival = new Date(body.arrivalDateTime ?? existing.arrivalDateTime);
+      const nextDeparture = new Date(body.departureDateTime ?? existing.departureDateTime);
+      if (Number.isNaN(nextArrival.getTime()) || Number.isNaN(nextDeparture.getTime())) {
+        throw new BadRequestException('arrival/departure must be valid ISO datetimes');
+      }
+      if (nextDeparture <= nextArrival) {
+        throw new BadRequestException('departureDateTime must be after arrivalDateTime');
+      }
+    }
+
+    // When the arrival date moves we slide every cluster/day/ride by the same
+    // delta. This preserves the user's cluster sizing — they only need to
+    // resize if the total stay length also changed.
+    const arrivalDeltaMs =
+      body.arrivalDateTime !== undefined
+        ? new Date(body.arrivalDateTime).getTime() - new Date(existing.arrivalDateTime).getTime()
+        : 0;
+
     await this.prisma.plan.update({
       where: { id },
       data: {
@@ -152,6 +174,13 @@ export class PlansService {
       },
     });
 
+    // Slide every cluster/day/ride forward (or back) when arrival date moves.
+    // Cluster sizing is preserved; the user only resizes if total stay length
+    // also changed — surfaced as a banner on the frontend.
+    if (arrivalDeltaMs !== 0) {
+      await this.shiftClusterDates(id, arrivalDeltaMs);
+    }
+
     // If the user disabled a meta-ride on an already-submitted plan, retire the
     // corresponding ScheduledRide row (and dispatch a CANCEL if dispatched).
     await this.handleMetaDisable(existing, body);
@@ -159,6 +188,41 @@ export class PlansService {
     await this.scheduler.recompute(id);
     await this.pricing.recompute(id);
     return this.findOne(id);
+  }
+
+  private async shiftClusterDates(planId: string, deltaMs: number) {
+    const clusters = await this.prisma.cluster.findMany({
+      where: { planId },
+      include: { dayPlans: true },
+    });
+    const rides = await this.prisma.scheduledRide.findMany({ where: { planId } });
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const c of clusters) {
+        await tx.cluster.update({
+          where: { id: c.id },
+          data: {
+            checkInDateTime: new Date(c.checkInDateTime.getTime() + deltaMs),
+            checkOutDateTime: new Date(c.checkOutDateTime.getTime() + deltaMs),
+          },
+        });
+        for (const d of c.dayPlans) {
+          await tx.dayPlan.update({
+            where: { id: d.id },
+            data: {
+              date: new Date(d.date.getTime() + deltaMs),
+              startTime: new Date(d.startTime.getTime() + deltaMs),
+            },
+          });
+        }
+      }
+      for (const r of rides) {
+        await tx.scheduledRide.update({
+          where: { id: r.id },
+          data: { pickupDateTime: new Date(r.pickupDateTime.getTime() + deltaMs) },
+        });
+      }
+    });
   }
 
   async remove(id: string) {

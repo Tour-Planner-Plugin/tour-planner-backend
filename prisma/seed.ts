@@ -138,6 +138,7 @@ interface PlanTemplateInput {
   totalDays: number;
   baseHotelCity: string;
   tags: string[];
+  imageUrls: string[]; // 3–6 hero/gallery photos per template; max 10
   clusters: ClusterTemplateInput[];
 }
 
@@ -148,6 +149,12 @@ const PLAN_TEMPLATES: PlanTemplateInput[] = [
     totalDays: 3,
     baseHotelCity: 'Colombo',
     tags: ['city', 'short'],
+    imageUrls: [
+      'https://images.unsplash.com/photo-1742277295420-650b9134086a?w=1200&q=70', // Colombo Lotus Tower
+      'https://images.unsplash.com/photo-1743613068015-70e0b51a40c0?w=1200&q=70', // City clock tower / traffic
+      'https://images.unsplash.com/photo-1744156927170-35b4f0d95a1f?w=1200&q=70', // Sunset over sea (Galle Face Green vibe)
+      'https://images.unsplash.com/photo-1665849050430-5e8c16bacf7e?w=1200&q=70', // Temple (Gangaramaya stand-in)
+    ],
     clusters: [
       {
         sequenceOrder: 1,
@@ -179,6 +186,13 @@ const PLAN_TEMPLATES: PlanTemplateInput[] = [
     totalDays: 5,
     baseHotelCity: 'Kandy',
     tags: ['heritage', 'culture'],
+    imageUrls: [
+      'https://images.unsplash.com/photo-1665849050430-5e8c16bacf7e?w=1200&q=70', // Temple of the Tooth
+      'https://images.unsplash.com/photo-1665849049123-2166b90b7b4c?w=1200&q=70', // People at Temple of the Tooth
+      'https://images.unsplash.com/photo-1726403364732-6068dd9a1fba?w=1200&q=70', // Hill temple landscape
+      'https://images.unsplash.com/photo-1585171328560-947fbd92d6f0?w=1200&q=70', // Tea green hill country
+      'https://images.unsplash.com/photo-1566296314736-6eaac1ca0cb9?w=1200&q=70', // Train surrounded by trees
+    ],
     clusters: [
       {
         sequenceOrder: 1,
@@ -226,6 +240,13 @@ const PLAN_TEMPLATES: PlanTemplateInput[] = [
     totalDays: 4,
     baseHotelCity: 'Galle',
     tags: ['beach', 'heritage'],
+    imageUrls: [
+      'https://images.unsplash.com/photo-1744156927170-35b4f0d95a1f?w=1200&q=70', // Galle Fort sunset (crows on wall)
+      'https://images.unsplash.com/photo-1645839451285-6010ab4a47d6?w=1200&q=70', // Unawatuna sandy beach
+      'https://images.unsplash.com/photo-1649856092355-eee498b1d0f2?w=1200&q=70', // Unawatuna aerial view
+      'https://images.unsplash.com/photo-1743613068015-70e0b51a40c0?w=1200&q=70', // Galle clock tower / streets
+      'https://images.unsplash.com/photo-1726403364732-6068dd9a1fba?w=1200&q=70', // Coastal hill temple
+    ],
     clusters: [
       {
         sequenceOrder: 1,
@@ -260,6 +281,14 @@ const PLAN_TEMPLATES: PlanTemplateInput[] = [
     totalDays: 5,
     baseHotelCity: 'Ella',
     tags: ['nature', 'hiking'],
+    imageUrls: [
+      'https://images.unsplash.com/photo-1706766957895-65376015bbee?w=1200&q=70', // Nine Arch Bridge stone
+      'https://images.unsplash.com/photo-1706766958001-176b3d7800ff?w=1200&q=70', // Train over Nine Arches in forest
+      'https://images.unsplash.com/photo-1566766189268-ecac9118f2b7?w=1200&q=70', // Blue train at Nine Arch
+      'https://images.unsplash.com/photo-1566296314736-6eaac1ca0cb9?w=1200&q=70', // Blue train surrounded by trees
+      'https://images.unsplash.com/photo-1585171328560-947fbd92d6f0?w=1200&q=70', // Tea green hills
+      'https://images.unsplash.com/photo-1544015759-237f87d55ef3?w=1200&q=70',    // Tea plantation aerial
+    ],
     clusters: [
       {
         sequenceOrder: 1,
@@ -306,6 +335,14 @@ const PLAN_TEMPLATES: PlanTemplateInput[] = [
     totalDays: 7,
     baseHotelCity: 'Sigiriya',
     tags: ['highlights', 'multi-city'],
+    imageUrls: [
+      'https://images.unsplash.com/photo-1751247026229-518bfec9b5e6?w=1200&q=70', // Sigiriya at sunset
+      'https://images.unsplash.com/photo-1704797390901-e1d20bd46647?w=1200&q=70', // Sigiriya rock + forest
+      'https://images.unsplash.com/photo-1665849050430-5e8c16bacf7e?w=1200&q=70', // Temple of the Tooth, Kandy
+      'https://images.unsplash.com/photo-1744156927170-35b4f0d95a1f?w=1200&q=70', // Galle Fort sunset
+      'https://images.unsplash.com/photo-1706766957895-65376015bbee?w=1200&q=70', // Nine Arch Bridge
+      'https://images.unsplash.com/photo-1742277295420-650b9134086a?w=1200&q=70', // Colombo Lotus Tower
+    ],
     clusters: [
       {
         sequenceOrder: 1,
@@ -387,6 +424,7 @@ async function seedPredefinedPlans() {
         totalDays: template.totalDays,
         baseHotelCity: template.baseHotelCity,
         tags: template.tags,
+        imageUrls: template.imageUrls,
         clusters: {
           create: template.clusters.map((cluster) => ({
             sequenceOrder: cluster.sequenceOrder,

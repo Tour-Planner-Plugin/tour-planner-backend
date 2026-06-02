@@ -1,5 +1,10 @@
-import { IsDateString, IsLatitude, IsLongitude, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsOptional, IsString } from 'class-validator';
 
+/**
+ * Import collects only the trip dates — arrival/departure location defaults to
+ * Bandaranaike International Airport (Katunayake) since the PoC is LK-only.
+ * The user can edit any of these once the plan exists via PATCH /plans/:id.
+ */
 export class ImportPredefinedPlanDto {
   @IsOptional()
   @IsString()
@@ -8,24 +13,6 @@ export class ImportPredefinedPlanDto {
   @IsDateString()
   arrivalDateTime!: string;
 
-  @IsString()
-  arrivalLocationName!: string;
-
-  @IsLatitude()
-  arrivalLocationLat!: number;
-
-  @IsLongitude()
-  arrivalLocationLng!: number;
-
   @IsDateString()
   departureDateTime!: string;
-
-  @IsString()
-  departureLocationName!: string;
-
-  @IsLatitude()
-  departureLocationLat!: number;
-
-  @IsLongitude()
-  departureLocationLng!: number;
 }

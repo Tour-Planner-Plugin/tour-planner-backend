@@ -1,132 +1,123 @@
-# PickMe Tour Planner Plugin — Backend
+# PickMe Tour Planner: backend
 
-A NestJS backend for a PickMe plugin that lets tourists plan multi-day, multi-destination itineraries and submit the whole trip to PickMe as a chain of scheduled rides.
+A NestJS API that turns a multi-day trip into a chain of scheduled rides. Travellers start from a ready-made plan or build their own, adjust it day by day, see the price in LKR, and hand the whole trip over as scheduled rides.
 
-> **PoC level.** Frontend is a static mockup of the PickMe home (the **More** tile becomes **Tour Planner**), then real plugin pages that hit this backend. The frontend repo is deferred — this README covers only the backend.
+This is a university proof of concept, not an official PickMe product. The PickMe handoff is a mock endpoint inside this API.
 
-## Quick Look
+The frontend lives in [tour-planner-frontend](https://github.com/Tour-Planner-Plugin/tour-planner-frontend).
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    User[Tourist]
-    FE[PickMe Mockup<br/>Frontend - deferred]
-    BE[Tour Planner Backend<br/>NestJS + Prisma]
-    DB[(Supabase Postgres)]
-    Maps[Google Maps API]
-    PickMe[PickMe Scheduled Rides<br/>mocked handoff]
-
-    User --> FE --> BE
-    BE -->|SQL| DB
-    BE -->|server-side| Maps
-    BE -->|finalised plan| PickMe
+    User[Traveller] -->|HTTPS| FE[Frontend<br/>AWS Amplify]
+    FE -->|HTTPS| GW[API Gateway<br/>HTTP API]
+    subgraph VPC[VPC, two availability zones]
+        ALB[Application<br/>Load Balancer] --> ECS[NestJS container<br/>ECS on EC2]
+    end
+    GW -->|HTTP| ALB
+    SSM[SSM Parameter Store] -.->|secrets at start| ECS
+    ECS -.->|logs| CW[CloudWatch Logs]
+    ECS --> DB[(Supabase<br/>PostgreSQL)]
+    ECS --> Geo[Nominatim and OSRM<br/>places and routes]
 ```
 
-The data model is a three-level hierarchy: **Plan → Cluster → Day → Scheduled Ride**. A **Cluster** is a stay at one resident location; **meta-rides** stitch clusters together and bracket the trip at arrival and departure. See [docs/project-idea.md](docs/project-idea.md) for the full picture.
+Everything on AWS except the Amplify app is defined in [`infra/terraform`](infra/terraform), with state stored encrypted in S3 and locked during changes.
 
-## Stack
+| Decision | Why |
+|---|---|
+| API Gateway in front of the load balancer | The frontend is served over HTTPS, so browsers block calls to a plain HTTP load balancer. API Gateway provides an HTTPS address without a custom domain or certificate. |
+| ECS on EC2 with a capacity provider | The Auto Scaling group runs one `t3.small` and can grow to two. Tasks use dynamic host ports, so a new version can start next to the old one on the same host. |
+| Public subnets, no NAT gateway | Keeps the cost of a proof of concept low. Hosts accept inbound traffic only from the load balancer, and shell access goes through Session Manager instead of SSH. |
+| Secrets in SSM Parameter Store | ECS injects them when a task starts, so they are not baked into the image or stored in GitHub. |
 
-- **Runtime:** Node.js ≥ 20, NestJS 10
-- **DB:** Supabase Postgres (session pooler) via Prisma
-- **External APIs:** Google Maps (Distance Matrix, Geocoding, Places) — backend-proxied so the key never leaves the server
-- **No auth** for the PoC (single seeded test user)
-- **No driver assignment** — scheduled rides are handed off to PickMe's existing scheduled-rides feature via a mocked endpoint
-- **Pricing:** distance-based, in LKR, rolled up per cluster and per plan
+## Release pipeline
 
-## Quickstart
+```mermaid
+flowchart LR
+    Start[Run the<br/>Deploy backend workflow] --> OIDC[Sign in to AWS<br/>with OIDC]
+    OIDC --> Build[Build image and<br/>push to ECR]
+    Build --> Migrate[Run Prisma<br/>migrations]
+    Migrate --> Task[Register new<br/>task definition]
+    Task --> Roll[Update ECS and<br/>wait until stable]
+```
+
+- **Started by hand.** [`deploy-backend.yml`](.github/workflows/deploy-backend.yml) runs from the Actions tab, so merging to `main` doesn't deploy by itself.
+- **No stored AWS keys.** GitHub Actions exchanges a short-lived OIDC token for temporary credentials from an IAM role.
+- **Traceable images.** Each image is tagged with its commit SHA, so an earlier version can be redeployed by pointing the service at its previous task definition.
+
+[`ci.yml`](.github/workflows/ci.yml) lints, builds and runs unit tests on every pull request and push to `main`.
+
+First-time AWS setup, rollback and teardown are covered in [docs/deployment.md](docs/deployment.md).
+
+## What the API does
+
+A plan is a tree: **Plan → Cluster** (a stay in one place) **→ Day → Scheduled ride**. Separate transfer rides cover the airport and the moves between stays.
+
+| Area | Endpoints |
+|---|---|
+| Ready-made plans | Browse `/predefined-plans` and `/destinations`, then copy a plan with `POST /predefined-plans/:id/import` |
+| Trip editing | Create, edit and delete plans, clusters, days and rides |
+| Pricing | Recalculated after each change: a base fare plus a rate per km, adjusted by vehicle type, with 5% off a stay with three or more rides |
+| Maps | `/maps/geocode`, `/maps/autocomplete`, `/maps/distance`, `/maps/route` |
+| Handoff | `POST /plans/:id/dispatch` sends each ride to the configured endpoint |
+| Health | `GET /health` reports the API and database status |
+
+The full, interactive list is in Swagger at `/docs/api` when the API is running.
+
+## Run it locally
+
+You need Node.js 20 or later and a PostgreSQL database (a free Supabase project works).
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/Tour-Planner-Plugin/tour-planner-backend.git
 cd tour-planner-backend
 npm install
-cp .env.example .env
-# fill in DATABASE_URL, DIRECT_URL, GOOGLE_MAPS_API_KEY (see Environment Variables below)
-npx prisma migrate dev          # apply schema to Supabase
-npx prisma db seed              # populate test user + catalog
-npm run start:dev               # http://localhost:3000
-# Swagger UI: http://localhost:3000/docs/api
+cp .env.example .env        # then set DATABASE_URL and DIRECT_URL
+npx prisma migrate dev      # create the tables
+npx prisma db seed          # test user, 20 destinations, 5 ready-made plans
+npm run start:dev
 ```
 
-## Environment Variables
+Open <http://localhost:3000/docs/api> for Swagger, or check the API with `curl http://localhost:3000/health`.
 
-| Var | Example | Where to get it |
-|-----|---------|-----------------|
-| `DATABASE_URL` | `postgresql://...pooler.supabase.com:6543/postgres?pgbouncer=true` | Supabase → Settings → Database → Connection pooler |
-| `DIRECT_URL` | `postgresql://...supabase.co:5432/postgres` | Supabase → Settings → Database → Direct connection |
-| `GOOGLE_MAPS_API_KEY` | `AIza...` | Google Cloud Console (enable Distance Matrix, Geocoding, Places) |
-| `PORT` | `3000` | local |
-| `PICKME_RIDES_HANDOFF_URL` | `http://localhost:3000/mock/pickme-handoff` | local stub in dev |
+| Variable | Needed | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | Connection used by the API. With Supabase, use the session pooler URL |
+| `DIRECT_URL` | Yes | Direct connection used for migrations |
+| `PICKME_RIDES_HANDOFF_URL` | Yes | Where rides are sent. The example value points to the local mock |
+| `NOMINATIM_URL`, `OSRM_URL` | No | Map services. Defaults to the public, rate-limited servers |
+| `PORT` | No | Defaults to `3000` |
 
-## npm Scripts
-
-| Script | Purpose |
-|--------|---------|
-| `npm run start:dev` | Watch mode, reloads on save |
-| `npm run start` | Run compiled `dist/` |
-| `npm run build` | Compile TypeScript to `dist/` |
-| `npm run lint` | ESLint pass |
-| `npm run lint -- --fix` | Auto-fix safe issues |
-| `npm run test:unit` | Jest unit suite |
-| `npm run test:e2e` | Supertest against a test DB |
-| `npx prisma migrate dev --name <slug>` | Schema change + new migration |
-| `npx prisma db seed` | Re-run the seed |
-| `npx prisma studio` | GUI to browse local DB |
-
-## Folder Tour
+## Project layout
 
 ```
-tour-planner-backend/
-├── prisma/
-│   ├── schema.prisma           ← single source of truth for the DB
-│   ├── migrations/             ← generated
-│   └── seed.ts                 ← seeds 1 user + ~20 destinations + ~5 templates
-├── src/
-│   ├── main.ts                 ← bootstrap, CORS, ValidationPipe, Swagger
-│   ├── app.module.ts           ← imports all feature modules
-│   ├── common/                 ← PrismaModule, ConfigModule, filters, shared DTOs
-│   ├── users/                  ← seeded test user, /users/me
-│   ├── catalog/                ← predefined plans + destinations (filter, import)
-│   ├── plans/                  ← user plans, clusters, day plans CRUD
-│   ├── scheduling/             ← rides, scheduler cascade, pricing, PickMe handoff
-│   ├── maps/                   ← Google Maps proxy (geocode, autocomplete, distance)
-│   └── health/                 ← /health
-├── test/
-│   ├── unit/                   ← *.spec.ts per service
-│   └── e2e/                    ← supertest against a test DB
-├── docs/                       ← design docs (start here as a new joiner)
-└── README.md                   ← you are here
+src/
+  catalog/      destinations and ready-made plans
+  plans/        plans, clusters and days
+  scheduling/   rides, pricing and the PickMe handoff
+  maps/         geocoding and routing
+  users/        the single test user
+  health/       health check
+prisma/         schema, migrations and seed data
+infra/terraform/    AWS infrastructure
+.github/workflows/  CI and deployment
+docs/           design notes, API contract and deployment guide
 ```
 
-## Documentation (read in this order)
+## Current limits
 
-1. [docs/project-idea.md](docs/project-idea.md) — what we're building and why
-2. [docs/architecture.md](docs/architecture.md) — system diagram + internal NestJS layout + request flows
-3. [docs/database.md](docs/database.md) — ERD, table-by-table notes, the meta-ride pattern
-4. [docs/api-contract.md](docs/api-contract.md) — REST endpoints (Swagger is generated at `/docs/api`)
-5. [docs/development-flow.md](docs/development-flow.md) — branching, PRs, demo workflow, troubleshooting
-6. [docs/module-ownership.md](docs/module-ownership.md) — who owns what across the 5-member team
+- There is no sign-in. Every request acts as one seeded test user.
+- Changing one ride doesn't yet shift the pickup times of later rides, and rides can't be reordered within a day.
+- Automated testing is a single end-to-end health check so far.
+- Traffic between API Gateway and the load balancer is plain HTTP. A custom domain and certificate would close that gap.
 
 ## Team
 
-Five members, split by module. See [docs/module-ownership.md](docs/module-ownership.md) for the full breakdown and responsibilities.
+Built by a student team. See the [contributors](https://github.com/Tour-Planner-Plugin/tour-planner-backend/graphs/contributors).
 
-| # | Module | Owner |
-|---|--------|-------|
-| 1 | Common + Users | _TBD_ |
-| 2 | Catalog | _TBD_ |
-| 3 | Plans + Clusters + DayPlans | _TBD_ |
-| 4 | Scheduling + Pricing + Handoff | _TBD_ |
-| 5 | Maps + DevOps + Docs | _TBD_ |
-
-## Testing
-
-Tests live next to source for unit (`*.service.spec.ts` beside `*.service.ts`) and in `test/e2e/` for end-to-end. Mock Prisma in unit tests; hit a separate Supabase **test** project (or local Postgres) for E2E — never the dev DB.
-
-The scheduler (`SchedulerService`) and pricer (`PricingService`) are the most fragile code in the repo and need the densest coverage: empty plans, single-cluster plans, multi-cluster plans, edits that violate deadlines, edits that don't, day boundaries.
-
-## Status
-
-Repo is empty as of the planning phase. The next milestone is **Module 1**: scaffold `nest new`, wire `PrismaModule` + `ConfigModule`, write `prisma/schema.prisma`, run the first migration against a shared Supabase project, and ship `GET /users/me`.
+- **AWS infrastructure and release pipeline:** [Theekshana Wijerathne](https://github.com/TheekshanaWijerathne)
 
 ## License
 
-See [LICENSE](LICENSE).
+[Apache License 2.0](LICENSE)
